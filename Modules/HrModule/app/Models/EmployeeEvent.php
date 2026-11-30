@@ -39,6 +39,7 @@ class EmployeeEvent extends Model
         'advance_repaid' => 'Advance repaid (cash)',
         'advance_extra' => 'Advance extra deduction',
         'advance_changed' => 'Advance installment changed',
+        'advance_edited' => 'Advance edited',
         'advance_move_cancelled' => 'Advance move cancelled',
         'adjustment_added' => 'Bonus / deduction added',
         'adjustment_cancelled' => 'Bonus / deduction cancelled',
@@ -53,7 +54,7 @@ class EmployeeEvent extends Model
 
     // their changes / reason only with hr.salary (the History of the Profile tab)
     const PRIVATE_TYPES = ['salary_added', 'salary_edited', 'salary_deleted', 'salary_restored', 'insurance_changed', 'advance_given', 'advance_cancelled',
-        'advance_repaid', 'advance_extra', 'advance_changed', 'advance_move_cancelled', 'adjustment_added', 'adjustment_cancelled',
+        'advance_repaid', 'advance_extra', 'advance_changed', 'advance_edited', 'advance_move_cancelled', 'adjustment_added', 'adjustment_cancelled',
         'salary_paid', 'salary_payment_undone'];
 
     public function isPrivate(): bool

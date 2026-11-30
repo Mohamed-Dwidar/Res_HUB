@@ -238,6 +238,21 @@ class ExpenseService
     }
 
     /**
+     * Change a company Cash Out (§6b) when its source changes (an advance edited, 2026-11-30): amount / method / date. Only the
+     * system calls it, in the source's own transaction (the source logs the change); it is in no shift, so no shift totals move.
+     */
+    public function updateCompany(Expense $expense, array $data): Expense
+    {
+        abort_unless($expense->is_company && !$expense->trashed(), 500, 'Only a company Cash Out that is not voided can be changed.');
+        $values = $this->values($expense->account_id, $data + [
+            'expense_category_id' => $expense->expense_category_id, 'item' => $expense->item, 'amount' => $expense->amount,
+            'payment_method_id' => $expense->payment_method_id, 'reference' => $expense->reference, 'spent_at' => $expense->spent_at, 'notes' => $expense->notes,
+        ], $expense, true);
+        $expense->update($values);
+        return $expense;
+    }
+
+    /**
      * Void a company Cash Out (§6b) when its source is cancelled (an advance; H5 a salary payment): soft delete with the reason
      * and who (deleted_at = when). Only the system calls it, in the source's own transaction; the Cash Out screens never can.
      */

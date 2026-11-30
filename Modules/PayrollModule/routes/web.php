@@ -46,6 +46,9 @@ $advanceRoutes = function ($controller) {
 Route::prefix('account/hr/staff')->name('account.payroll.')->middleware(['auth', 'user.active:' . Account::class])->group(function () use ($salaryRoutes, $advanceRoutes) {
     $salaryRoutes(SalaryAccountModuleController::class);
     $advanceRoutes(AdvanceAccountModuleController::class);
+    // edit an advance: the owner only (AdvanceService::editError()), so account routes only
+    Route::get('{id}/advances/{advance}/edit', [AdvanceAccountModuleController::class, 'advanceEdit'])->name('advances.edit')->can('hr.salary');
+    Route::put('{id}/advances/{advance}', [AdvanceAccountModuleController::class, 'advanceUpdate'])->name('advances.update')->can('hr.salary');
 });
 
 Route::prefix('employee/hr/staff')->name('employee.payroll.')->middleware(['auth', 'user.active:' . Employee::class])->group(function () use ($salaryRoutes, $advanceRoutes) {

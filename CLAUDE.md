@@ -12,6 +12,7 @@ When a task is finished, or when I say "update progress" or run /checkpoint, upd
 - Edit the relevant module section (files, how it works, dependencies, decisions, pending) — don't just append.
 - Add one entry to the session log; keep only the last 10 entries.
 - Update "Current status".
+- If a business rule changed (shifts / cash, payments, taxes, renewals, contracts, HR / payroll, reports), update its line in `docs/advisor-brief.md` (one line per rule, no history, keep it ~2 pages).
 Then suggest a commit message.
 
 ## Stack

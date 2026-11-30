@@ -117,7 +117,7 @@
                                 @include('layoutmodule::partials.row-menu', ['links' => array_merge(
                                     [['label' => 'Details', 'icon' => 'eye', 'url' => route($area . '.payroll.runs.line', [$run->id, $line->id]), 'modal' => true]],
                                     $locked ? [] : [['label' => 'Tax & Notes', 'icon' => 'pencil', 'url' => route($area . '.payroll.runs.line.edit', [$run->id, $line->id]), 'modal' => true]],
-                                    $locked && $line->remaining > 0.004 && Gate::allows('payroll.pay') ? [['label' => 'Pay', 'icon' => 'banknote', 'url' => route($area . '.payroll.runs.pay.form', [$run->id, $line->id]), 'modal' => true]] : [],
+                                    $locked && $line->remaining > 0.004 && empty($line->snapshot['no_salary']) && Gate::allows('payroll.pay') ? [['label' => 'Pay', 'icon' => 'banknote', 'url' => route($area . '.payroll.runs.pay.form', [$run->id, $line->id]), 'modal' => true]] : [],
                                     [
                                         ['label' => 'Payslip (EN)', 'icon' => 'file-text', 'url' => route($area . '.payroll.runs.payslip', [$run->id, $line->id]), 'blank' => true],
                                         ['label' => 'Payslip (AR)', 'icon' => 'file-text', 'url' => route($area . '.payroll.runs.payslip', [$run->id, $line->id, 'lang' => 'ar']), 'blank' => true],

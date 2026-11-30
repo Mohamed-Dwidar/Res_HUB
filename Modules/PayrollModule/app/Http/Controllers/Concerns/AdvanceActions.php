@@ -4,6 +4,7 @@ namespace Modules\PayrollModule\app\Http\Controllers\Concerns;
 
 use Illuminate\Support\Facades\Auth;
 use Modules\PayrollModule\app\Http\Requests\AdjustmentRequest;
+use Modules\PayrollModule\app\Http\Requests\AdvanceEditRequest;
 use Modules\PayrollModule\app\Http\Requests\AdvanceMoveRequest;
 use Modules\PayrollModule\app\Http\Requests\AdvanceRequest;
 use Modules\PayrollModule\app\Http\Requests\CancelRequest;
@@ -45,10 +46,14 @@ trait AdvanceActions
     public function advanceCreate($id)
     {
         $staff = $this->staff($id);
+        // first deduction = the month given (today), the next one when its payroll is locked (custom.js advanceFirstPeriod())
+        [$firstPeriod, $firstNote] = $this->advanceService->defaultFirstPeriod($this->accountId(), today());
         return view('payrollmodule::Advance.create', [
             'staff' => $staff, 'area' => $this->area(),
             'methods' => $this->advanceService->methodOptions($this->accountId()),
-            'months' => $this->advanceService->monthOptions(),
+            'months' => $this->advanceService->monthOptions($firstPeriod),
+            'firstPeriod' => $firstPeriod, 'firstNote' => $firstNote,
+            'lockedMonths' => $this->advanceService->lockedMonths($this->accountId()),
             'salary' => $this->salaryService->current($this->salaryService->history($staff)),
             // the live warning (custom.js advanceWarn()): the open advances' installments per month + the % of the settings
             'monthTotals' => $this->advanceService->monthTotals($this->advanceService->list($staff)),
@@ -61,6 +66,30 @@ trait AdvanceActions
         $staff = $this->staff($id);
         $advance = $this->advanceService->give($staff, $request->validated(), Auth::user());
         return $this->saved($staff, 'Advance #' . $advance->advance_no . ' has been given (company Cash Out, not in any shift).');
+    }
+
+    // edit (owner only, nothing deducted / repaid yet): AdvanceService::edit()
+    public function advanceEdit($id, $advanceId)
+    {
+        $staff = $this->staff($id);
+        $advance = $this->advanceService->find($staff, $advanceId);
+        abort_if($error = $this->advanceService->editError($advance, Auth::user()), 403, $error ?? '');
+        $methods = $this->advanceService->methodOptions($this->accountId());
+        if ($advance->payment_method_id && !isset($methods[$advance->payment_method_id])) {
+            $methods[$advance->payment_method_id] = ($advance->paymentMethod?->name ?? '#' . $advance->payment_method_id) . ' (Inactive)';
+        }
+        return view('payrollmodule::Advance.edit', [
+            'staff' => $staff, 'advance' => $advance, 'area' => $this->area(), 'methods' => $methods,
+            'months' => $this->advanceService->monthOptions($advance->first_period->toDateString()),
+            'lockedMonths' => $this->advanceService->lockedMonths($this->accountId()),
+        ]);
+    }
+
+    public function advanceUpdate(AdvanceEditRequest $request, $id, $advanceId)
+    {
+        $staff = $this->staff($id);
+        $advance = $this->advanceService->edit($staff, $advanceId, $request->validated(), Auth::user());
+        return $this->saved($staff, 'Advance #' . $advance->advance_no . ' has been changed (its company Cash Out too).');
     }
 
     public function advanceCancelForm($id, $advanceId)

@@ -21,7 +21,7 @@
                 @include('layoutmodule::partials.field', ['name' => 'amount', 'label' => 'Amount', 'type' => 'number', 'required' => true, 'value' => $line->remaining,
                     'attrs' => 'min=0.01 step=0.01 max=' . $line->remaining])
             @endif
-            @include('layoutmodule::partials.field', ['name' => 'payment_method_id', 'label' => 'Paid From', 'type' => 'select', 'required' => true, 'options' => ['' => '- Choose -'] + $methods])
+            @include('layoutmodule::partials.field', ['name' => 'payment_method_id', 'label' => 'Payment Method', 'type' => 'select', 'required' => true, 'options' => ['' => '- Choose -'] + $methods])
             @include('layoutmodule::partials.field', ['name' => 'paid_on', 'label' => 'Date', 'type' => 'date', 'required' => true, 'value' => today()->toDateString()])
         </div>
         <div class="form-actions">

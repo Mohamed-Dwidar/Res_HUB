@@ -190,8 +190,9 @@ document.addEventListener("click", function (e) {
         return;
     }
     e.preventDefault();
-    // from inside the open popup: its Cancel comes back here
-    appModal.open(link.href, link.closest("#app-modal") && appModal.isOpen() ? "push" : null);
+    // from inside the open popup: its Cancel comes back here; data-modal-replace = replaces it (a new history: its save acts
+    // as if opened from the page, e.g. Payroll Line Details → Pay reloads the list)
+    appModal.open(link.href, link.closest("#app-modal") && appModal.isOpen() && !link.hasAttribute("data-modal-replace") ? "push" : null);
 });
 
 // Cancel inside the popup content (not the × of the header): back to the previous popup page when there is one
@@ -2805,8 +2806,43 @@ document.addEventListener("input", function (e) {
 
 document.addEventListener("change", function (e) {
     var form = e.target.form;
-    if (form && form.matches("[data-advance-form]")) advanceWarn(form);
+    if (!form || !form.matches("[data-advance-form]")) return;
+    if (e.target.name === "first_period") form.dataset.firstTouched = "1";
+    if (e.target.name === "given_on") advanceFirstPeriod(form);
+    advanceWarn(form);
 });
+
+// Give / Edit Advance: the First Deduction Month follows Date Given = its month, the next one when that month's payroll is locked
+// (data-locked-months, the same rule as AdvanceService::defaultFirstPeriod()). Give: until the month is picked by hand; Edit: only
+// when the month would fall before the month given. [data-first-period-note] says why a locked month was skipped.
+function advanceFirstPeriod(form) {
+    var given = (form.querySelector('[name="given_on"]') || {}).value || "";
+    var select = form.querySelector('[name="first_period"]');
+    var note = form.querySelector("[data-first-period-note]");
+    if (!select || !/^\d{4}-\d{2}-\d{2}$/.test(given)) return;
+    var start = given.slice(0, 8) + "01";
+    var edit = form.matches("[data-advance-edit]");
+    if (edit ? select.value >= start : form.dataset.firstTouched) return;
+    var locked = [];
+    try { locked = JSON.parse(form.dataset.lockedMonths || "[]") || []; } catch (err) { locked = []; }
+    var label = function (key) { return new Date(key + "T00:00:00Z").toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }); };
+    var month = start;
+    for (var i = 0; locked.indexOf(month) !== -1 && i < 120; i++) {
+        var d = new Date(month + "T00:00:00Z");
+        d.setUTCMonth(d.getUTCMonth() + 1);
+        month = d.toISOString().slice(0, 10);
+    }
+    if (!select.querySelector('option[value="' + month + '"]')) {
+        var option = new Option(label(month), month);
+        var after = Array.prototype.find.call(select.options, function (o) { return o.value > month; });
+        select.insertBefore(option, after || null);
+    }
+    select.value = month;
+    if (note) {
+        note.textContent = month !== start ? "The payroll of " + label(start) + " is already locked, so the first deduction is " + label(month) + "." : "";
+        note.hidden = month === start;
+    }
+}
 
 // ------------------------------------------------------------------
 // Add Leave popup (HR H3): From / To / Days follow each other — From changed → To = From + the days (kept); To changed → Days =

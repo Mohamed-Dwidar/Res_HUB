@@ -22,6 +22,8 @@
                 @include('layoutmodule::partials.row-menu', ['links' => [
                     ['label' => 'Cash Repayment', 'icon' => 'banknote', 'url' => route($area . '.payroll.advances.moves.create', [$staff->id, $advance->id, 'repay']), 'modal' => true],
                     ['label' => 'Change Installment', 'icon' => 'pencil', 'url' => route($area . '.payroll.advances.moves.create', [$staff->id, $advance->id, 'change']), 'modal' => true],
+                    // edit: the owner only, while nothing was deducted / repaid (AdvanceService::editError())
+                    ...(!$advanceService->editError($advance, Auth::user()) ? [['label' => 'Edit Advance', 'icon' => 'edit', 'url' => route('account.payroll.advances.edit', [$staff->id, $advance->id]), 'modal' => true]] : []),
                     ['label' => 'Cancel', 'icon' => 'x-circle', 'url' => route($area . '.payroll.advances.cancel.form', [$staff->id, $advance->id]), 'modal' => true],
                 ]])
             @endif

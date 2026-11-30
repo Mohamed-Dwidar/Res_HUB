@@ -15,11 +15,13 @@ use Modules\PaymentModule\app\Services\IncomeCategoryService;
 use Modules\PaymentModule\app\Services\PaymentService;
 use Modules\PayrollModule\app\Models\EmployeeAdvance;
 use Modules\PayrollModule\app\Models\EmployeeAdvanceMove;
+use Modules\PayrollModule\app\Models\PayrollRun;
 use Modules\PayrollModule\app\Services\Concerns\PayrollHelpers;
 
 /**
  * Advances of a staff file (docs/hr-plan.md §3.5, H4).
  * - give(): the advance + its company Cash Out (ExpenseService::createCompany(), category "Advances", outside every shift).
+ * - edit(): the owner, reason required, only while nothing was deducted / repaid; its company Cash Out follows.
  * - cancel(): reason required; voids the company Cash Out in the same step; refused once anything was deducted / repaid.
  * - repay(): cash = a Cash In "Advance repayment" (not income) in the RECORDER's open shift (user 2026-11-05: the cash is in
  *   their hands); change(): a new installment from a month. ("Extra deduction" was removed 2026-11-05: the move type 'extra'
@@ -176,25 +178,7 @@ class AdvanceService
      */
     public function give(Staff $staff, array $data, Model $user): EmployeeAdvance
     {
-        $amount = round((float) ($data['amount'] ?? 0), 2);
-        if ($amount <= 0) {
-            throw ValidationException::withMessages(['amount' => 'Write the amount.']);
-        }
-        $count = (int) ($data['installments'] ?? 0);
-        if ($count < 1 || $count > 60) {
-            throw ValidationException::withMessages(['installments' => 'Between 1 and 60 months.']);
-        }
-        $givenOn = Carbon::parse($data['given_on'] ?? today())->startOfDay();
-        $first = $this->month($data['first_period'] ?? null);
-        if (!$first) {
-            throw ValidationException::withMessages(['first_period' => 'Choose the first deduction month.']);
-        }
-        if ($first->lt($givenOn->copy()->startOfMonth())) {
-            throw ValidationException::withMessages(['first_period' => 'The first deduction can\'t be before the month the advance is given.']);
-        }
-        if (!PaymentMethod::where('account_id', $staff->account_id)->where('is_active', true)->whereKey((int) ($data['payment_method_id'] ?? 0))->exists()) {
-            throw ValidationException::withMessages(['payment_method_id' => 'Choose how the money was paid.']);
-        }
+        [$amount, $count, $givenOn, $first] = $this->terms($staff, $data);
 
         return DB::transaction(function () use ($staff, $data, $user, $amount, $count, $givenOn, $first) {
             $number = (int) EmployeeAdvance::where('account_id', $staff->account_id)->lockForUpdate()->max('advance_no') + 1;
@@ -244,6 +228,131 @@ class AdvanceService
             ], $reason, $user);
             return $advance;
         });
+    }
+
+    // ------------------------------------------------------------------ edit (owner, nothing deducted / repaid yet)
+
+    // why the advance can't be edited by $user (null = it can)
+    public function editError(EmployeeAdvance $advance, Model $user): ?string
+    {
+        if (!$this->paymentService->isOwner($user)) {
+            return 'Only the account owner can edit an advance.';
+        }
+        if ($advance->status !== 'open') {
+            return 'This advance is ' . strtolower($advance->status_label) . '.';
+        }
+        if ($advance->moves->whereNull('deleted_at')->whereIn('type', ['deduct', 'repay'])->isNotEmpty()) {
+            return 'Part of it was already deducted / repaid: it can\'t be edited. Change the installment or record a repayment instead.';
+        }
+        return null;
+    }
+
+    /**
+     * Edit an advance (user 2026-11-30): date given, first deduction month (earlier or later), amount, installments, payment method; the
+     * installment is worked out again; its company Cash Out (outside shifts) follows (date / amount / method). Reason required;
+     * logged as an "edit" move on the advance + an employee event. Installment changes already made stay (from their months).
+     */
+    public function edit(Staff $staff, $id, array $data, Model $user): EmployeeAdvance
+    {
+        $advance = $this->find($staff, $id);
+        if ($error = $this->editError($advance, $user)) {
+            throw ValidationException::withMessages(['edit_reason' => $error]);
+        }
+        $reason = trim((string) ($data['edit_reason'] ?? ''));
+        if ($reason === '') {
+            throw ValidationException::withMessages(['edit_reason' => 'Write why the advance is changed.']);
+        }
+        [$amount, $count, $givenOn, $first] = $this->terms($staff, $data, $advance);
+        if (!$first->isSameDay($advance->first_period) && $this->isLockedMonth($staff->account_id, $first)) {
+            throw ValidationException::withMessages(['first_period' => 'The payroll of ' . $first->format('F Y') . ' is already locked: choose a later month.']);
+        }
+        $methodId = (int) $data['payment_method_id'];
+        $installment = ceil($amount * 100 / $count) / 100;
+        $methods = PaymentMethod::withTrashed()->whereIn('id', [$advance->payment_method_id, $methodId])->get()->mapWithKeys(fn ($method) => [$method->id => $method->name]);
+        $changes = array_filter([
+            'date given' => [$advance->given_on->format('d-m-Y'), $givenOn->format('d-m-Y')],
+            'first deduction' => [$advance->first_period->format('F Y'), $first->format('F Y')],
+            'amount' => [$this->money($advance->amount), $this->money($amount)],
+            'installments' => [$advance->installments . ' × ' . $this->money($advance->installment_amount), $count . ' × ' . $this->money($installment)],
+            'payment method' => [$methods[$advance->payment_method_id] ?? '-', $methods[$methodId] ?? '-'],
+        ], fn ($pair) => $pair[0] !== $pair[1]);
+        if (!$changes) {
+            throw ValidationException::withMessages(['edit_reason' => 'Nothing was changed.']);
+        }
+
+        return DB::transaction(function () use ($staff, $advance, $amount, $count, $givenOn, $first, $methodId, $installment, $changes, $reason, $user) {
+            $advance->update([
+                'amount' => $amount, 'given_on' => $givenOn->toDateString(), 'installments' => $count, 'installment_amount' => $installment,
+                'first_period' => $first->toDateString(), 'payment_method_id' => $methodId,
+            ]);
+            $expense = $advance->expense;
+            if ($expense && !$expense->trashed()) {
+                $this->expenseService->updateCompany($expense, ['amount' => $amount, 'payment_method_id' => $methodId, 'spent_at' => $givenOn->toDateString()]);
+            }
+            $summary = implode('; ', array_map(fn ($key, $pair) => ucfirst($key) . ' ' . $pair[0] . ' → ' . $pair[1], array_keys($changes), $changes));
+            $this->addMove($advance, 'edit', $amount, $first, mb_strimwidth($summary . ' — ' . $reason, 0, 255, '…'), $user);
+            $this->event($staff, 'advance_edited', ['advance' => '#' . $advance->advance_no] + $changes
+                + ($expense && !$expense->trashed() ? ['cash out' => '#' . $expense->expense_no . ' updated'] : []), $reason, $user);
+            return $advance;
+        });
+    }
+
+    // ------------------------------------------------------------------ first deduction month
+
+    // the months whose payroll is locked: ['Y-m-01', …]
+    public function lockedMonths($accountId): array
+    {
+        return PayrollRun::where('account_id', $accountId)->where('status', 'locked')->pluck('period')
+            ->map(fn ($period) => Carbon::parse($period)->toDateString())->values()->all();
+    }
+
+    /**
+     * The default first deduction month of an advance given on $date: its month; when that month's payroll is locked, the next
+     * month that isn't. [Y-m-01, note | null] (custom.js advanceFirstPeriod() = the same rule when the date changes).
+     */
+    public function defaultFirstPeriod($accountId, $date): array
+    {
+        $month = Carbon::parse($date ?: today())->startOfMonth();
+        $locked = $this->lockedMonths($accountId);
+        $start = $month->copy();
+        while (in_array($month->toDateString(), $locked, true)) {
+            $month->addMonth();
+        }
+        $note = $month->eq($start) ? null : 'The payroll of ' . $start->format('F Y') . ' is already locked, so the first deduction is ' . $month->format('F Y') . '.';
+        return [$month->toDateString(), $note];
+    }
+
+    private function isLockedMonth($accountId, Carbon $month): bool
+    {
+        return PayrollRun::where('account_id', $accountId)->where('status', 'locked')->whereDate('period', $month->toDateString())->exists();
+    }
+
+    // the checked terms of give() / edit(): [amount, installments, given on, first month]; the method of the account (active, or
+    // the advance's own when editing)
+    private function terms(Staff $staff, array $data, ?EmployeeAdvance $advance = null): array
+    {
+        $amount = round((float) ($data['amount'] ?? 0), 2);
+        if ($amount <= 0) {
+            throw ValidationException::withMessages(['amount' => 'Write the amount.']);
+        }
+        $count = (int) ($data['installments'] ?? 0);
+        if ($count < 1 || $count > 60) {
+            throw ValidationException::withMessages(['installments' => 'Between 1 and 60 months.']);
+        }
+        $givenOn = Carbon::parse($data['given_on'] ?? today())->startOfDay();
+        $first = $this->month($data['first_period'] ?? null);
+        if (!$first) {
+            throw ValidationException::withMessages(['first_period' => 'Choose the first deduction month.']);
+        }
+        if ($first->lt($givenOn->copy()->startOfMonth())) {
+            throw ValidationException::withMessages(['first_period' => 'The first deduction can\'t be before the month the advance is given.']);
+        }
+        $methodId = (int) ($data['payment_method_id'] ?? 0);
+        $method = PaymentMethod::where('account_id', $staff->account_id)->whereKey($methodId)->first();
+        if (!$method || (!$method->is_active && $methodId !== (int) $advance?->payment_method_id)) {
+            throw ValidationException::withMessages(['payment_method_id' => 'Choose how the money was paid.']);
+        }
+        return [$amount, $count, $givenOn, $first];
     }
 
     // ------------------------------------------------------------------ moves
