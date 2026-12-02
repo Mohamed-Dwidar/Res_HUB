@@ -20,7 +20,7 @@ trait HasExtras
     // the extras block of its view (oldest first)
     public function extrasList(): Collection
     {
-        return $this->extras()->with('incomeCategory')->orderBy('date')->orderBy('id')->get();
+        return $this->extras()->with('incomeCategory', 'movePair.extrable')->orderBy('date')->orderBy('id')->get();
     }
 
     // Σ extras (signed), each with its taxes while the package's invoice is requested (tax_total, Phase C) else its amount;

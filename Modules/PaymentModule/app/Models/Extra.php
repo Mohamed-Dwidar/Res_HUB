@@ -25,12 +25,14 @@ class Extra extends Model
     protected $fillable = [
         'account_id', 'extrable_type', 'extrable_id', 'type', 'income_category_id', 'item', 'quantity', 'unit_price', 'amount', 'date', 'notes',
     ];
+    // move_pair_id / move_from / deleted_by / delete_reason: not fillable, set only by MoveBalanceService (2026-12-02)
 
     protected $casts = [
         'quantity' => 'float',
         'unit_price' => 'float',
         'amount' => 'float',
         'date' => 'date',
+        'move_from' => 'boolean',
     ];
 
     // the package (later a reservation) it is added to
@@ -48,6 +50,18 @@ class Extra extends Model
     public function creatable(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    // the other row of a moved balance (Move balance, 2026-12-02); withTrashed: a deleted pair still names its other side
+    public function movePair(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'move_pair_id')->withTrashed();
+    }
+
+    // one of the two rows of a moved balance
+    public function isMove(): bool
+    {
+        return (int) $this->move_pair_id > 0;
     }
 
     public function getTypeLabelAttribute(): string

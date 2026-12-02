@@ -2,7 +2,8 @@
     Extra / adjustment fields of a package / a reservation. $extra (new on create), $kind (package | reservation), $categories.
     A reservation (2026-11-08): extras only (no Type); the Income Category list = the extra items, choosing one fills the Unit
     Price with its default price and an empty Item with its name (custom.js extraItemDefaults(); both stay editable).
-    extra = a sale (income category, revenue); adjustment = a balance move (no category, can be negative).
+    extra = a sale (income category, revenue); adjustment = a correction / close-out by the owner (no category, can be negative,
+    Notes required; carrying a balance to another item = Move balance, 2026-12-02).
     The amount = quantity × unit price (the server calculates it). An adjustment (2026-10-21): Date, Item, Amount, Notes
     (no quantity / unit price: quantity 1, ExtraRequest copies adjustment_amount into unit_price).
 --}}
@@ -15,7 +16,7 @@
     @else
         @include('layoutmodule::partials.field', ['name' => 'type', 'label' => 'Type', 'type' => 'select', 'required' => true,
             'options' => \Modules\PaymentModule\app\Models\Extra::TYPES, 'value' => $extra->type,
-            'hint' => 'Extra = a sale (revenue). Adjustment = a balance move (carry-over), not revenue.'])
+            'hint' => 'Adjustment = a correction / close-out. To carry a balance use Move balance.'])
     @endif
     <div data-show-if="type=extra">
         @include('layoutmodule::partials.field', ['name' => 'income_category_id', 'label' => 'Income Category', 'type' => 'select', 'required' => true, 'searchable' => true,
@@ -27,7 +28,7 @@
 </div>
 <div class="grid grid-cols-1 gap-5 mt-5 md:grid-cols-3">
     @include('layoutmodule::partials.field', ['name' => 'item', 'label' => 'Item', 'required' => true, 'value' => $extra->item, 'attrs' => 'maxlength="255"',
-        'hint' => 'e.g. Copies, Buffet, Carry-over from last month.'])
+        'hint' => 'e.g. Copies, Buffet.'])
     {{-- an extra: quantity (1 by default) × unit price --}}
     <div data-show-if="type=extra">
         @include('layoutmodule::partials.field', ['name' => 'quantity', 'label' => 'Quantity', 'type' => 'number', 'required' => true, 'value' => $extra->quantity ?: 1,
@@ -49,5 +50,7 @@
     @endunless
 </div>
 <div class="mt-5">
-    @include('layoutmodule::partials.field', ['name' => 'notes', 'label' => 'Notes', 'type' => 'textarea', 'value' => $extra->notes])
+    {{-- required for an adjustment (2026-12-02: why the correction; ExtraRequest / ExtraService) --}}
+    @include('layoutmodule::partials.field', ['name' => 'notes', 'label' => 'Notes', 'type' => 'textarea', 'value' => $extra->notes,
+        'hint' => $salesOnly ? null : 'Required for an adjustment: why it is made.'])
 </div>

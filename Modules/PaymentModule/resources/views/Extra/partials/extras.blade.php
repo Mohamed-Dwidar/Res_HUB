@@ -13,6 +13,7 @@
 @php
     $area = request()->routeIs('employee.*') ? 'employee' : 'account';
     $all = $extrable->extrasList();
+    $all->where('move_pair_id', '>', 0)->load('creatable.userable');
     $extraService = app(\Modules\PaymentModule\app\Services\ExtraService::class);
     [$adjustments, $extras] = $all->partition(fn ($extra) => $extraService->afterTax($extra));
     $taxed = $extrable->isTaxed();
@@ -117,19 +118,40 @@
             </thead>
             <tbody>
                 @foreach ($adjustments as $extra)
+                    {{-- a moved balance (2026-12-02): "Moved" badge + the other side (opens it); edit / delete = both rows --}}
+                    @php($other = $extra->isMove() ? $extra->movePair?->extrable : null)
                     <tr>
                         <td class="font-medium {{ $extra->amount < 0 ? 'text-danger' : '' }}">{{ number_format($extra->amount, 2) }}</td>
                         <td class="whitespace-nowrap">{{ $extra->date?->format($dateFormat) }}</td>
                         <td>
                             {{ $extra->item }}
                             @include('layoutmodule::partials.note-tip', ['note' => $extra->notes])
+                            @if ($other)
+                                <div class="text-xs"><a href="{{ route($area . '.' . \Modules\PaymentModule\app\Services\ExtraService::kindOf($other) . 's.show', $other->id) }}" data-modal>
+                                    <i data-lucide="arrow-left-right" class="inline h-3 w-3"></i> {{ $extra->move_from ? 'To' : 'From' }} {{ app(\Modules\PaymentModule\app\Services\MoveBalanceService::class)->name($other) }}</a></div>
+                            @endif
+                            {{-- who made the move (2026-12-02) --}}
+                            @if ($extra->isMove())
+                                <div class="text-xs text-slate-500">by {{ $extra->creatable?->userable?->displayName() ?? '-' }}</div>
+                            @endif
                         </td>
-                        <td class="whitespace-nowrap">{{ $extra->type === 'extra' ? ($extra->incomeCategory?->name ?? '-') : $extra->type_label }}</td>
+                        <td class="whitespace-nowrap">
+                            @if ($extra->isMove())
+                                <span class="badge badge-status-info">Moved</span>
+                            @else
+                                {{ $extra->type === 'extra' ? ($extra->incomeCategory?->name ?? '-') : $extra->type_label }}
+                            @endif
+                        </td>
                         @if ($area === 'account')
                             <td class="whitespace-nowrap">
                                 <span class="payments-block__icons">
-                                    <a href="{{ route('account.extras.edit', $extra->id) }}" data-modal title="Edit"><i data-lucide="pencil" class="h-4 w-4"></i></a>
-                                    @include('paymentmodule::Extra.partials.delete-form')
+                                    @if ($extra->isMove())
+                                        <a href="{{ route('account.move-balance.edit', $extra->id) }}" data-modal title="Edit (both sides)"><i data-lucide="pencil" class="h-4 w-4"></i></a>
+                                        <a href="{{ route('account.move-balance.delete', $extra->id) }}" data-modal class="text-danger" title="Delete (both sides)"><i data-lucide="trash-2" class="h-4 w-4"></i></a>
+                                    @else
+                                        <a href="{{ route('account.extras.edit', $extra->id) }}" data-modal title="Edit"><i data-lucide="pencil" class="h-4 w-4"></i></a>
+                                        @include('paymentmodule::Extra.partials.delete-form')
+                                    @endif
                                 </span>
                             </td>
                         @endif

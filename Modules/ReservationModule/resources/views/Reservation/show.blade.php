@@ -35,6 +35,10 @@
     @if ($reservation->canTakePayments() && $reservation->remaining < 0 && Gate::allows('payments.refund'))
         <a href="{{ route($area . '.payments.credit-refund', ['reservation', $reservation->id]) }}" data-modal class="btn btn-secondary"><i data-lucide="undo-2"></i> Refund</a>
     @endif
+    {{-- owed or credit: move it to another package / reservation of the member (owner + extras.move, 2026-12-02) --}}
+    @if (Gate::allows('extras.move') && !app(\Modules\PaymentModule\app\Services\MoveBalanceService::class)->sourceError($reservation))
+        <a href="{{ route($area . '.move-balance.create', ['reservation_id' => $reservation->id]) }}" data-modal class="btn btn-secondary"><i data-lucide="arrow-left-right"></i> Move balance</a>
+    @endif
     @if (!app(\Modules\PaymentModule\app\Services\ExtraService::class)->extrableError($reservation) && Gate::allows('extras.create'))
         <a href="{{ route($area . '.extras.create', ['reservation_id' => $reservation->id]) }}" data-modal class="btn btn-primary"><i data-lucide="plus"></i> Extra</a>
     @endif

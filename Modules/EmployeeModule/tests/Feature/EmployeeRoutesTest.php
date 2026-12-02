@@ -200,10 +200,13 @@ class EmployeeRoutesTest extends TestCase
     public function test_front_desk_preset_is_the_migration_list(): void
     {
         $migration = require base_path('Modules/EmployeeModule/database/Migrations/2026_11_03_100030_add_role_id_to_employees_table.php');
-        $this->assertSame($migration::FRONT_DESK, config('employeemodule.role_presets.front_desk.permissions'));
+        // + the keys later data migrations add to the existing default roles (2026-12-02: extras.move)
+        $added = require base_path('Modules/EmployeeModule/database/Migrations/2026_12_02_100076_add_extras_move_to_front_desk_roles.php');
+        $list = array_merge($migration::FRONT_DESK, $added::ADDED);
+        $this->assertSame($list, config('employeemodule.role_presets.front_desk.permissions'));
         // every key is in the catalog
         $catalog = array_merge(...array_values(array_map('array_keys', config('employeemodule.permissions'))));
-        $this->assertSame([], array_values(array_diff($migration::FRONT_DESK, $catalog)));
+        $this->assertSame([], array_values(array_diff($list, $catalog)));
     }
 
     // R1 (docs/roles-plan.md): the two "see all" keys + the two "any dates" keys — separate, never in Front desk, each brings

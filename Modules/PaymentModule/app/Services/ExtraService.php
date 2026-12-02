@@ -95,6 +95,7 @@ class ExtraService
     public function update($accountId, $id, array $data): Extra
     {
         $extra = $this->findOne($accountId, $id);
+        $this->assertNotMove($extra);
         $values = $this->extraData($accountId, $data, $extra->extrable);
 
         return DB::transaction(function () use ($extra, $values) {
@@ -111,6 +112,7 @@ class ExtraService
     public function deleteOne($accountId, $id): Extra
     {
         $extra = $this->findOne($accountId, $id);
+        $this->assertNotMove($extra);
 
         return DB::transaction(function () use ($extra) {
             $extra->delete();
@@ -118,6 +120,14 @@ class ExtraService
 
             return $extra;
         });
+    }
+
+    // a moved balance is changed / deleted as a pair (MoveBalanceService), never one row alone
+    private function assertNotMove(Extra $extra): void
+    {
+        if ($extra->isMove()) {
+            throw ValidationException::withMessages(['item' => 'This is a moved balance: edit / delete it from its Move balance popup.']);
+        }
     }
 
     /**
@@ -209,8 +219,8 @@ class ExtraService
         return (bool) $category?->generatedFlag('untaxed');
     }
 
-    // after an extra changed: a reservation's stored total, then paid / remaining
-    private function afterChange(Model $extrable): void
+    // after an extra changed: a reservation's stored total, then paid / remaining (also MoveBalanceService)
+    public function afterChange(Model $extrable): void
     {
         if ($extrable instanceof Reservation) {
             $this->syncTotal($extrable);
@@ -239,7 +249,11 @@ class ExtraService
         if ($type !== 'extra' && $extrable instanceof Reservation) {
             throw ValidationException::withMessages(['type' => 'A reservation takes extras (sales) only.']);
         }
-        $categoryId = $type === 'extra' ? (int) ($data['income_category_id'] ?? 0) : 0;
+        // an adjustment = a correction / close-out: why (2026-12-02); a moved balance never comes here (MoveBalanceService)
+        if ($type === 'adjustment' && trim((string) ($data['notes'] ?? '')) === '') {
+            throw ValidationException::withMessages(['notes' => 'Write why this adjustment is made.']);
+        }
+                $categoryId = $type === 'extra' ? (int) ($data['income_category_id'] ?? 0) : 0;
         if ($type === 'extra' && !IncomeCategory::where('account_id', $accountId)->whereKey($categoryId)->exists()) {
             throw ValidationException::withMessages(['income_category_id' => 'Choose the income category of this extra.']);
         }

@@ -35,7 +35,8 @@ class ExtraRequest extends FormRequest
             // an adjustment / a return can be negative
             'unit_price' => $employee ? 'required|numeric|min:0.01|max:99999999' : 'required|numeric|min:-99999999|max:99999999|not_in:0',
             'date' => 'required|date',
-            'notes' => 'nullable|string|max:5000',
+            // an adjustment: why (2026-12-02)
+            'notes' => ($this->input('type') === 'adjustment' ? 'required' : 'nullable') . '|string|max:5000',
             // an adjustment's Amount (its error shows under it; copied into unit_price above)
             'adjustment_amount' => $this->input('type') === 'adjustment' ? 'required|numeric|min:-99999999|max:99999999|not_in:0' : 'exclude',
         ];
@@ -48,7 +49,8 @@ class ExtraRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['unit_price.not_in' => 'The unit price can\'t be 0.', 'adjustment_amount.not_in' => 'The amount can\'t be 0.'];
+        return ['unit_price.not_in' => 'The unit price can\'t be 0.', 'adjustment_amount.not_in' => 'The amount can\'t be 0.',
+            'notes.required' => 'Write why this adjustment is made.'];
     }
 
     public function authorize(): bool

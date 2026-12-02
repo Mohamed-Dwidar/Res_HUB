@@ -7,6 +7,7 @@ use Modules\PaymentModule\app\Http\Controllers\Account\DailySummaryAccountModule
 use Modules\PaymentModule\app\Http\Controllers\Account\ExpenseAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Account\ExpenseCategoryAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Account\ExtraAccountModuleController;
+use Modules\PaymentModule\app\Http\Controllers\Account\MoveBalanceAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Account\IncomeCategoryAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Account\MyShiftAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Account\PaymentAccountModuleController;
@@ -16,6 +17,7 @@ use Modules\PaymentModule\app\Http\Controllers\Account\ShiftClosingAccountModule
 use Modules\PaymentModule\app\Http\Controllers\Account\WithholdingCertificateAccountModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Employee\ExpenseEmployeeModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Employee\ExtraEmployeeModuleController;
+use Modules\PaymentModule\app\Http\Controllers\Employee\MoveBalanceEmployeeModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Employee\PaymentEmployeeModuleController;
 use Modules\PaymentModule\app\Http\Controllers\Employee\ShiftClosingEmployeeModuleController;
 use Modules\PaymentModule\app\Http\Middleware\WithholdingEnabled;
@@ -186,6 +188,22 @@ Route::prefix('account/extras')->name('account.extras.')->middleware(['auth', 'u
     Route::get('{id}/edit', [ExtraAccountModuleController::class, 'edit'])->name('edit');
     Route::put('{id}', [ExtraAccountModuleController::class, 'update'])->name('update');
     Route::delete('{id}', [ExtraAccountModuleController::class, 'destroy'])->name('destroy');
+});
+/**
+ *  Move balance (2026-12-02): a package's / reservation's balance due or credit moved to another one of the same member = two
+ *  linked adjustments (MoveBalanceService); employees create (extras.move), edit / delete = the owner
+ */
+Route::prefix('account/move-balance')->name('account.move-balance.')->middleware(['auth', 'user.active:' . Account::class])->group(function () {
+    Route::get('create', [MoveBalanceAccountModuleController::class, 'create'])->name('create');
+    Route::post('/', [MoveBalanceAccountModuleController::class, 'store'])->name('store');
+    Route::get('{id}/edit', [MoveBalanceAccountModuleController::class, 'edit'])->name('edit');
+    Route::put('{id}', [MoveBalanceAccountModuleController::class, 'update'])->name('update');
+    Route::get('{id}/delete', [MoveBalanceAccountModuleController::class, 'deleteForm'])->name('delete');
+    Route::delete('{id}', [MoveBalanceAccountModuleController::class, 'destroy'])->name('destroy');
+});
+Route::prefix('employee/move-balance')->name('employee.move-balance.')->middleware(['auth', 'user.active:' . Employee::class, 'can:extras.move'])->group(function () {
+    Route::get('create', [MoveBalanceEmployeeModuleController::class, 'create'])->name('create');
+    Route::post('/', [MoveBalanceEmployeeModuleController::class, 'store'])->name('store');
 });
 Route::prefix('employee/extras')->name('employee.extras.')->middleware(['auth', 'user.active:' . Employee::class, 'can:extras.create'])->group(function () {
     Route::get('create', [ExtraEmployeeModuleController::class, 'create'])->name('create');

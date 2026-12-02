@@ -23,6 +23,10 @@
             <a href="{{ route($area . '.payments.credit-refund', ['package', $package->id]) }}" data-modal class="btn btn-secondary"><i data-lucide="undo-2"></i> Refund</a>
         @endcan
     @endif
+    {{-- owed or credit: move it to another package / reservation of the member (owner + extras.move, 2026-12-02) --}}
+    @if (Gate::allows('extras.move') && !app(\Modules\PaymentModule\app\Services\MoveBalanceService::class)->sourceError($package))
+        <a href="{{ route($area . '.move-balance.create', ['package_id' => $package->id]) }}" data-modal class="btn btn-secondary"><i data-lucide="arrow-left-right"></i> Move balance</a>
+    @endif
     @if (!app(\Modules\PaymentModule\app\Services\ExtraService::class)->extrableError($package))
         @can('extras.create')
             <a href="{{ route($area . '.extras.create', ['package_id' => $package->id]) }}" data-modal class="btn btn-primary"><i data-lucide="plus"></i> Extra</a>

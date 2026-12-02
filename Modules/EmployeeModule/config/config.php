@@ -41,6 +41,7 @@ return [
             'packages.delete' => 'Delete packages (without reservations / payments)',
             'packages.statement' => 'Export the package statement PDF',
             'extras.create' => 'Add extras to a package / reservation',
+            'extras.move' => 'Move a package\'s / reservation\'s balance due or credit to another one of the same member',
         ],
         'Cash In' => [
             'payments.view' => 'See the Payments page (own cash in, one day) and the payments of a reservation / package / member',
@@ -125,6 +126,7 @@ return [
         'packages.delete' => ['packages.view'],
         'packages.statement' => ['packages.view'],
         'extras.create' => ['packages.view'],
+        'extras.move' => ['packages.view', 'reservations.view'],
         'payments.create' => ['payments.view', 'shift.has'],
         'payments.receipt' => ['payments.view'],
         'payments.refund' => ['payments.view', 'shift.has'],
@@ -155,7 +157,7 @@ return [
     ],
 
     // Settings › Roles "Start from" (R2 adds the Accountant presets); front_desk = the default role's list (also the fallback
-    // when an account has no default role yet) — keep it = the list in the 2026_11_03_100030 migration
+    // when an account has no default role yet) — keep it = the list in the 2026_11_03_100030 migration + the ADDED keys of later ones (2026_12_02_100076)
     'role_presets' => [
         'front_desk' => [
             'name' => 'Front desk',
@@ -171,6 +173,8 @@ return [
                 'messages.send',
                 'contracts.view', 'contracts.draft', 'contracts.issue', 'contracts.upload_signed', 'contracts.delete_own_draft',
                 'contracts.pdf',
+                // 2026-12-02: Move balance (EmployeeModule 2026_12_02_100076 adds it to the existing default roles)
+                'extras.move',
             ],
         ],
         'empty' => [
