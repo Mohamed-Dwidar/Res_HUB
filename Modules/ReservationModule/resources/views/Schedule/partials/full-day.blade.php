@@ -18,7 +18,7 @@
                 <tbody>
                     @foreach ($section['rows'] as $reservation)
                         <tr>
-                            <td><a href="{{ route($area . '.reservations.show', $reservation->id) }}" data-modal class="font-medium">{{ $reservation->member?->name ?? '-' }}</a></td>
+                            <td><a href="{{ route($area . '.reservations.show', $reservation->id) }}" data-modal class="font-medium">{{ $reservation->member?->name ?? '-' }}</a><x-note-tip :text="$reservation->notes" /></td>
                             <td>
                                 {{ $reservation->space?->name ?? '-' }}
                                 <div class="text-xs text-slate-500">{{ $reservation->unit?->name }}</div>

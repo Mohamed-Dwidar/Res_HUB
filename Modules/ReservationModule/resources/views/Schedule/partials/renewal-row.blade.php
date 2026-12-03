@@ -7,7 +7,7 @@
 @php($open = $view['open'])
 <tr class="renewal-row" data-space="{{ $reservation->space_id }}">
     <td data-label="Member">
-        <a href="{{ route($area . '.reservations.show', $open->id) }}" data-modal class="font-medium">{{ $open->member?->name ?? '-' }}</a>
+        <a href="{{ route($area . '.reservations.show', $open->id) }}" data-modal class="font-medium">{{ $open->member?->name ?? '-' }}</a><x-note-tip :text="$open->notes" />
         @if ($open->member?->phone)
             <div class="text-xs text-slate-500">{{ $open->member->phone }}</div>
         @endif

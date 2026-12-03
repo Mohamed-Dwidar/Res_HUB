@@ -65,28 +65,10 @@ trait ReservationActions
 
     // the drop menus of the form; the place chain = placeTree (all of it, filtered in the browser); on edit / pre-filled the
     // saved choices' lists are rendered from it already (only the active spaces / units / plans: an inactive saved one must be changed)
+    // the form's drop menus (ReservationService::formOptions(), also the "Contract first" draft / Confirm pages, 2026-12-03)
     private function formOptions($reservation = null): array
     {
-        $accountId = $this->accountId();
-        // the Renew form: member / package / type are fixed hidden inputs, their drop menus are not shown
-        $renewing = $reservation && !$reservation->exists && $reservation->renewal_of;
-        $options = [
-            // with can repeat: the form shows the repeat options only for these types
-            'subscriptionTypes' => $renewing ? [] : $this->subscriptionTypeService->reservationOptions($accountId),
-            'packages' => $renewing ? [] : $this->packageService->options($accountId, $reservation?->package_id),
-            // the Member field searches the server (member-select); its quick add offers the account's companies
-            'companies' => $renewing ? [] : $this->companyService->options($accountId),
-            'placeTree' => $tree = $this->reservationService->placeTree($accountId),
-            'spaces' => [], 'units' => [], 'plans' => [],
-        ];
-
-        if ($reservation) {
-            $options['spaces'] = collect($tree['spaces'][$reservation->subscription_type_id] ?? [])->pluck('name', 'id')->all();
-            $options['units'] = $tree['units'][$reservation->subscription_type_id . '-' . $reservation->space_id] ?? [];
-            $options['plans'] = $reservation->unit_id ? ($tree['plans'][$reservation->unit_id] ?? []) : [];
-        }
-
-        return $options;
+        return $this->reservationService->formOptions($this->accountId(), $reservation);
     }
 
     // the list page, the rows come from data() (DataTables)

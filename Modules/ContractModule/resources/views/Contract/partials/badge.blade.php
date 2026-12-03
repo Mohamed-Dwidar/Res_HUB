@@ -3,6 +3,7 @@
     covering it (ContractService::coveringContract(); a draft says so; "Contract + annex" = an annex covers it) | "Annex missing" (renewed, the
     contract ended, no annex: Phase 3) | "No contract". Other reservations: nothing.
     Used by the reservation view, the reservations list (Status) and the Schedule renewal / Not paid rows.
+    $withUnitNo (the reservation view, 2026-12-03): + the covering contract's unit no. flag beside it (partials/unit-no).
 --}}
 @if ($reservation instanceof \Modules\ReservationModule\app\Models\Reservation && $reservation->isPeriod() && $reservation->isCounted())
     @php
@@ -22,6 +23,9 @@
                 class="badge {{ $badgeContract->isDraft() ? 'badge-status-pending' : 'badge-status-success badge-contract' }}" title="{{ $badgeContract->number_label }} · {{ $badgeContract->status_label }}"><i data-lucide="file-text" class="inline h-3 w-3"></i> {{ $badgeText }}</a>
         @else
             <span class="badge {{ $badgeContract->isDraft() ? 'badge-status-pending' : 'badge-status-success' }}">{{ $badgeText }}</span>
+        @endif
+        @if (!empty($withUnitNo))
+            @include('contractmodule::Contract.partials.unit-no', ['contract' => $badgeContract])
         @endif
     </div>
 @endif

@@ -528,6 +528,33 @@ class ContractService
     }
 
     /**
+     * "مدة العقد" from the plan's lease period (user 2026-12-03), in Arabic: a month / year plan = term(months) (شهر، سنة ميلادية …);
+     * hour / day / week = the count of lease periods between the start and the end (ساعتان، 3 أيام، أسبوع …). custom.js
+     * contractDurationText() = the same rule.
+     */
+    public static function durationText(Reservation $reservation): string
+    {
+        if ($months = self::leaseMonths($reservation, $reservation->start_at, $reservation->realEnd())) {
+            return self::term($months);
+        }
+        $plan = $reservation->plan;
+        $words = ['hour' => ['ساعة', 'ساعتان', 'ساعات', 'ساعة'], 'day' => ['يوم', 'يومان', 'أيام', 'يومًا'], 'week' => ['أسبوع', 'أسبوعان', 'أسابيع', 'أسبوعًا']][$plan?->lease_period] ?? null;
+        if (!$words || !$reservation->start_at || !$reservation->realEnd()) {
+            return '';
+        }
+        // a day plan: calendar days (start and end included); hour / week: the lease periods between them
+        $count = $plan->lease_period === 'day'
+            ? (int) round($reservation->start_at->copy()->startOfDay()->diffInDays($reservation->realEnd()->copy()->startOfDay())) + 1
+            : (int) max(1, round($plan->periodsBetween($reservation->start_at, $reservation->realEnd())));
+        return match (true) {
+            $count === 1 => $words[0],
+            $count === 2 => $words[1],
+            $count <= 10 => $count . ' ' . $words[2],
+            default => $count . ' ' . $words[3],
+        };
+    }
+
+    /**
      * The contract's own data pre-filled (a new draft; the template page's preview): unit number = the reservation's Unit no. (none:
      * the unit's name, empty for a shared unit such as Virtual Office), contract date = today (emptied = the issue date), duration in words
      * (the term / the plan), value = the price BEFORE TAX for the term + the default currency, the lessor = Settings › Contracts,
@@ -548,7 +575,7 @@ class ContractService
             // shared unit without numbering = typed on the contract; else the unit's name
             'unit_number' => (string) ($this->suggestNumber($unit) ?? ((int) $unit?->concurrent_usage > 1 ? '' : ($unit?->name_ar ?: $unit?->name_en))),
             'contract_date' => (Account::settingsOf((int) $reservation->account_id)?->businessDate() ?? now())->format('Y-m-d'),
-            'duration_text' => $length ? self::term($length) : '',
+            'duration_text' => $length ? self::term($length) : self::durationText($reservation),
             'term_amount' => self::termAmount($reservation, $months),
             'currency' => (string) config('contractmodule.currency'),
             'tenant_name' => (string) ($member?->legal_name ?: ($company ? ($company->name_ar ?: $company->name_en) : $member?->name)),
@@ -806,9 +833,9 @@ class ContractService
         $previous = $state['state'] === 'ended' ? Contract::find($state['contract']->id) : null;
         $template = $state['template'];
         $startsOn = $reservation->start_at->copy()->startOfDay();
-        // the template's term (a contract template's), else the subscription's own: a year / a month by its plan (leaseMonths())
-        $templateMonths = $template->kind === 'renewal' ? null : $template->default_term_months;
-        $months = $templateMonths ?: self::leaseMonths($reservation, $reservation->start_at, $reservation->realEnd());
+        // the term = the subscription's own, by its plan's lease period (leaseMonths(); user 2026-12-03: no term choice, the template's
+        // default term not used)
+        $months = self::leaseMonths($reservation, $reservation->start_at, $reservation->realEnd());
 
         // the contract's own data: pre-filled from the member / company / settings; an annex (Phase 3, 2026-11-25) from the ORIGINAL
         // contract (lessor, lessee, unit no., address, activity — as edited there): only the period, duration and value from the renewal,
@@ -833,7 +860,7 @@ class ContractService
             'starts_on' => $startsOn,
             'term_months' => $months,
             // the subscription's own term = its last day (a billing day may make it a day off start + months)
-            'ends_on' => $this->termEnd($startsOn, $templateMonths ? $months : null, $reservation),
+            'ends_on' => $this->termEnd($startsOn, null, $reservation),
             'party_type' => isset($original) ? $original->party_type : (($fields['tenant_commercial_register'] ?? '') !== '' || ($reservation->member && !$reservation->member->legal_name && self::legalCompany($reservation->member)) ? 'company' : 'individual'),
         ] + $fields;
     }
@@ -899,7 +926,11 @@ class ContractService
             if (!$contract->isDraft()) {
                 throw ValidationException::withMessages(['status' => 'Only a draft can be edited: this contract is ' . strtolower($contract->status_label) . '.']);
             }
-            $this->fillDraft($contract, $this->findReservation($accountId, $contract->reservation_id), $data, $by);
+            if ($contract->isUnconfirmed()) {
+                $this->fillStandalone($contract, $data, $by);
+            } else {
+                $this->fillDraft($contract, $this->findReservation($accountId, $contract->reservation_id), $data, $by);
+            }
             $this->setText($contract, $data);
             $contract->save();
             unset(self::$contracts[$accountId]);
@@ -922,16 +953,9 @@ class ContractService
         if ($endsOn->lt($startsOn)) {
             throw ValidationException::withMessages(['ends_on' => 'The end must be on or after the start.']);
         }
-        $overlap = Contract::where('account_id', $contract->account_id)->where('member_id', $contract->member_id)->where('unit_id', $contract->unit_id)
-            ->where('status', '!=', 'cancelled')->when($contract->exists, fn ($query) => $query->whereKeyNot($contract->id))
-            ->whereDate('starts_on', '<=', $endsOn)->whereDate('ends_on', '>=', $startsOn)->get()
-            // a shared unit (Virtual Office): another unit number of the same member is another place = another contract
-            ->first(fn ($other) => (int) $reservation->unit?->concurrent_usage <= 1 || self::numberKey($other->unit_number) === '' || self::numberKey($data['unit_number'] ?? '') === ''
-                || self::numberKey($other->unit_number) === self::numberKey($data['unit_number'] ?? ''));
-        if ($overlap) {
-            throw ValidationException::withMessages(['starts_on' => 'Contract ' . $overlap->number_label . ' (' . $overlap->starts_on->format(Reservation::DATE_FORMAT) . ' → '
-                . $overlap->ends_on->format(Reservation::DATE_FORMAT) . ') already covers part of these dates for this member and unit'
-                . ((int) $reservation->unit?->concurrent_usage > 1 ? ' (another place of the unit needs its own unit number on both contracts).' : '.')]);
+        // a standalone draft not confirmed yet has no member: checked at Confirm (confirm())
+        if (!$contract->isUnconfirmed()) {
+            $this->assertNoOverlap($contract, $reservation, $startsOn, $endsOn, (string) ($data['unit_number'] ?? ''));
         }
         // the unit number (2026-11-25): free in its unit (not held by another active chain); a numbered unit's suggestion = changed by the
         // owner only (an annex keeps its contract's number: annexData())
@@ -964,8 +988,25 @@ class ContractService
         if ($partyType !== 'company') {
             $contract->fill(['tenant_commercial_register' => null, 'tenant_tax_number' => null]);
         }
-        if (!empty($data['save_to_member'])) {
+        // a standalone draft's member is not saved yet (made at Confirm)
+        if (!empty($data['save_to_member']) && !$contract->isUnconfirmed()) {
             $this->saveBack($member, $contract);
+        }
+    }
+
+    // the term must not overlap another not cancelled contract of the member's unit (a shared unit: another unit number = another place)
+    private function assertNoOverlap(Contract $contract, Reservation $reservation, $startsOn, $endsOn, string $number): void
+    {
+        $overlap = Contract::where('account_id', $contract->account_id)->where('member_id', $contract->member_id)->where('unit_id', $contract->unit_id)
+            ->where('status', '!=', 'cancelled')->when($contract->exists, fn ($query) => $query->whereKeyNot($contract->id))
+            ->whereDate('starts_on', '<=', $endsOn)->whereDate('ends_on', '>=', $startsOn)->get()
+            // a shared unit (Virtual Office): another unit number of the same member is another place = another contract
+            ->first(fn ($other) => (int) $reservation->unit?->concurrent_usage <= 1 || self::numberKey($other->unit_number) === '' || self::numberKey($number) === ''
+                || self::numberKey($other->unit_number) === self::numberKey($number));
+        if ($overlap) {
+            throw ValidationException::withMessages(['starts_on' => 'Contract ' . $overlap->number_label . ' (' . $overlap->starts_on->format(Reservation::DATE_FORMAT) . ' → '
+                . $overlap->ends_on->format(Reservation::DATE_FORMAT) . ') already covers part of these dates for this member and unit'
+                . ((int) $reservation->unit?->concurrent_usage > 1 ? ' (another place of the unit needs its own unit number on both contracts).' : '.')]);
         }
     }
 
@@ -1266,6 +1307,9 @@ class ContractService
             if (!$contract->isDraft()) {
                 throw ValidationException::withMessages(['status' => 'This contract is already ' . strtolower($contract->status_label) . '.']);
             }
+            if ($contract->isUnconfirmed()) {
+                throw ValidationException::withMessages(['status' => 'Confirm this draft first: it has no reservation yet.']);
+            }
             $contract->load(['member.company', 'member.job', 'company', 'template', 'previous']);
             if ($missing = $this->missingToIssue($contract)) {
                 throw ValidationException::withMessages(['status' => 'To issue it, fill ' . implode(', ', $missing) . ' on the contract (Edit Draft).']);
@@ -1468,7 +1512,15 @@ class ContractService
         $owner = self::isOwner($user);
         $own = $contract->creatable_type === $user->getMorphClass() && (int) $contract->creatable_id === (int) $user->getKey();
         return match ($action) {
-            'edit', 'issue' => $contract->isDraft(),
+            'edit' => $contract->isDraft(),
+            // "Contract first": issue / sign only after Confirm (a reservation)
+            'issue' => $contract->isDraft() && !$contract->isUnconfirmed(),
+            'confirm' => $contract->isDraft() && $contract->isUnconfirmed(),
+            // anyone (with contracts.draft), with a reason; frees the unit number
+            'cancel_draft' => $contract->isDraft() && $contract->isUnconfirmed(),
+            // the PDF without the watermark (user 2026-12-03): only a draft with no reservation yet; once a reservation exists (made from it
+            // / confirmed) the draft prints with the watermark until it is issued
+            'plain_pdf' => $contract->isDraft() && $contract->isUnconfirmed(),
             // once numbered (set back to draft): the owner only
             'delete' => $contract->isDraft() && ($owner || ($own && !$contract->contract_no)),
             'unissue' => $contract->status === 'issued' && $owner,
@@ -1479,6 +1531,310 @@ class ContractService
             'replace_scan' => $contract->status === 'signed' && $owner,
             default => false,
         };
+    }
+
+    // ---- "Contract first" (2026-12-03, docs/contracts-plan.md §7): a draft contract made WITHOUT a reservation; its proposed
+    // reservation = draft_data (the reservation form's inputs), built by ReservationService::preview() (the same amounts / taxes as a
+    // saved one); "Confirm" makes the reservation (ReservationService::create()) and links it; issue / sign only after that.
+
+    // the reservation inputs a standalone draft keeps (the reservation form's names; no "Invoice requested" since 2026-12-03, user: the
+    // reservation's, chosen on Confirm — the draft's amounts are before tax)
+    const DRAFT_FIELDS = ['subscription_type_id', 'space_id', 'unit_id', 'plan_id', 'number_of_peoples', 'start_at', 'end_at', 'start_time', 'end_time',
+        'amount', 'discount_type', 'discount_percentage', 'discount_fixed', 'discount_fixed_repeat', 'net_amount', 'net_typed',
+        'renewal_increase_type', 'renewal_increase_value'];
+
+    // the previews of this request, by contract id
+    private array $previews = [];
+
+    // the contract's reservation: its own (made from it / confirmed), else the standalone draft's proposed one (not saved); null = none
+    public function reservationOf(Contract $contract): ?Reservation
+    {
+        if ($contract->reservation_id) {
+            return $contract->reservation;
+        }
+        if (!$contract->isStandalone()) {
+            return null;
+        }
+        return $this->previews[$contract->id] ??= $this->previewReservation((int) $contract->account_id, $contract->draft_data, $contract->creatable, $contract);
+    }
+
+    // the proposed reservation of draft inputs (ReservationService::preview()), its member = the contract's typed party (not saved)
+    public function previewReservation(int $accountId, array $data, ?Model $creator, ?Contract $contract = null): Reservation
+    {
+        $reservation = app(\Modules\ReservationModule\app\Services\ReservationService::class)->preview($accountId, $data, $creator);
+        $party = $contract ? $this->newMemberData($contract) : [];
+        $member = new Member(['name' => $party['name'] ?? '', 'phone' => $party['phone'] ?? '', 'email' => $party['email'] ?? null]);
+        $member->account_id = $accountId;
+        $reservation->setRelation('member', $member);
+        return $reservation;
+    }
+
+    // the standalone draft page's defaults (the shape of draftFor(): no reservation, no template yet)
+    public function standaloneDraft(int $accountId): array
+    {
+        $settings = $this->settings($accountId);
+        return [
+            'kind' => 'contract', 'previous' => null, 'template' => null, 'starts_on' => null, 'term_months' => null, 'ends_on' => null, 'party_type' => 'individual',
+        ] + $this->lessorDefaults($accountId) + [
+            'unit_number' => '', 'contract_date' => (Account::settingsOf($accountId)?->businessDate() ?? now())->format('Y-m-d'), 'duration_text' => '',
+            'term_amount' => null, 'currency' => (string) config('contractmodule.currency'), 'tenant_name' => '', 'tenant_representative' => '', 'tenant_title' => '',
+            'tenant_national_id' => '', 'tenant_commercial_register' => '', 'tenant_tax_number' => '', 'tenant_mobile' => '', 'tenant_email' => '',
+            'unit_address' => (string) self::plainArabic($settings->property_address_ar ?: $settings->property_address_en), 'activity' => '',
+            'deposit_amount' => null, 'notes' => (string) config('contractmodule.notes'),
+        ];
+    }
+
+    // the contract templates a standalone draft may use: enabled, kind contract [id => name]
+    public function contractTemplateOptions(int $accountId): array
+    {
+        return $this->templates($accountId)->filter(fn ($template) => $template->is_enabled && $template->kind !== 'renewal')->pluck('name', 'id')->all();
+    }
+
+    /**
+     * The standalone draft's place chain (user 2026-12-03): Template -> Subscription Type -> Space -> Unit -> Plan, from the reservation
+     * form's own tree (ReservationService::formOptions() / placeTree(): active spaces, units, plans) limited to the units assigned to
+     * each template: types[template], spaces[template-type], units[template-type-space], plans[unit] (custom.js placeItems(),
+     * data-place-key). Also the saved choices' lists (Edit Draft). Overrides formOptions()' placeTree / spaces / subscriptionTypes / units.
+     */
+    public function standalonePlaceOptions(int $accountId, array $formOptions, ?Reservation $reservation, ?int $templateId): array
+    {
+        $tree = $formOptions['placeTree'];
+        $types = $formOptions['subscriptionTypes'];
+        $spaceNames = collect($tree['spaces'])->flatten(1)->pluck('name', 'id');
+        $out = ['types' => [], 'spaces' => [], 'units' => [], 'plans' => $tree['plans']];
+        foreach ($this->templates($accountId)->filter(fn ($template) => $template->is_enabled && $template->kind !== 'renewal') as $template) {
+            $found = [];
+            foreach ($tree['units'] as $key => $units) {
+                [$typeId, $spaceId] = array_map('intval', explode('-', $key));
+                $mine = array_values(array_filter($units, fn ($unit) => in_array((int) $unit['id'], $template->unit_ids, true)));
+                if (!$mine || !isset($types[$typeId], $spaceNames[$spaceId])) {
+                    continue;
+                }
+                $found[$typeId][$spaceId] = true;
+                $out['units'][$template->id . '-' . $typeId . '-' . $spaceId] = $mine;
+            }
+            $out['types'][$template->id] = collect($found)->keys()->map(fn ($typeId) => ['id' => $typeId, 'name' => $types[$typeId]['name'],
+                'canRepeat' => $types[$typeId]['data']['can-repeat'], 'autoRenew' => $types[$typeId]['data']['auto-renew'],
+                'bookingMode' => $types[$typeId]['data']['booking-mode'], 'period' => $types[$typeId]['data']['period']])
+                ->sortBy(fn ($type) => mb_strtolower($type['name']))->values()->all();
+            // the spaces in the tree's order (Space::ordered())
+            foreach ($found as $typeId => $spaces) {
+                $out['spaces'][$template->id . '-' . $typeId] = $spaceNames->filter(fn ($name, $id) => isset($spaces[$id]))->map(fn ($name, $id) => ['id' => $id, 'name' => $name])->values()->all();
+            }
+        }
+
+        // the saved template, else the unit's, else the only one there is
+        $enabled = array_keys($this->contractTemplateOptions($accountId));
+        $template = $templateId ?: ($reservation?->unit_id ? $this->unitTemplate($accountId, (int) $reservation->unit_id)?->id : null) ?: (count($enabled) === 1 ? (int) $enabled[0] : null);
+        $space = (int) $reservation?->space_id;
+        $type = (int) $reservation?->subscription_type_id;
+        return [
+            'placeTree' => $out,
+            'templateId' => $template,
+            'subscriptionTypes' => collect($out['types'][$template] ?? [])->mapWithKeys(fn ($item) => [$item['id'] => $types[$item['id']]])->all(),
+            'spaces' => collect($out['spaces'][$template . '-' . $type] ?? [])->pluck('name', 'id')->all(),
+            'units' => $out['units'][$template . '-' . $type . '-' . $space] ?? [],
+        ];
+    }
+
+    /**
+     * New draft contract without a reservation (account + employees, contracts.draft): the party typed on the contract, the proposed
+     * reservation's inputs (validated by the reservation form's rules: ContractRequest), the template = the one chosen (its units only).
+     * Holds its unit number like any draft. Its wording = the template's (edited later on Edit Draft).
+     */
+    public function createStandalone(int $accountId, array $data, Model $creator): Contract
+    {
+        return DB::transaction(function () use ($accountId, $data, $creator) {
+            $contract = new Contract(['account_id' => $accountId, 'kind' => 'contract', 'renewal_of' => 0, 'reservation_id' => 0, 'member_id' => 0]);
+            $contract->status = 'draft';
+            $contract->source = 'app';
+            $contract->creatable()->associate($creator);
+            $this->fillStandalone($contract, $data, $creator);
+            $contract->save();
+            unset(self::$contracts[$accountId], $this->previews[$contract->id]);
+            return $contract;
+        });
+    }
+
+    /**
+     * A standalone draft's fields (create / Edit Draft before Confirm): draft_data + its place and template, then the contract's own data
+     * by fillDraft() (unit number, required fields …). The term follows the proposed reservation: start = its start; the term (months) =
+     * the one picked, else the template's, else the subscription's (leaseMonths()); the value / duration = the reservation's for that term
+     * (termAmount() / term()) unless typed otherwise — a value still equal to the one derived before is derived again.
+     */
+    private function fillStandalone(Contract $contract, array $data, ?Model $by): void
+    {
+        $accountId = (int) $contract->account_id;
+        $old = $contract->exists && $contract->isStandalone() ? $this->derivedTerm($contract, $this->reservationOf($contract)) : null;
+        $contract->draft_data = collect(self::DRAFT_FIELDS)->mapWithKeys(fn ($field) => [$field => $data[$field] ?? null])->all();
+        unset($this->previews[$contract->id]);
+        $reservation = $this->previewReservation($accountId, $contract->draft_data, $by ?? $contract->creatable, $contract);
+
+        // the template chosen first; the unit must be one of its units (the page's chain: Template -> Space -> Type -> Unit)
+        $template = !empty($data['contract_template_id']) ? $this->templates($accountId)->first(fn ($item) => (int) $item->id === (int) $data['contract_template_id'] && $item->kind !== 'renewal') : null;
+        if (!$template || !$template->is_enabled) {
+            throw ValidationException::withMessages(['contract_template_id' => 'Choose the contract template (switched on in Settings › Contracts).']);
+        }
+        if (!in_array((int) $reservation->unit_id, $template->unit_ids, true)) {
+            throw ValidationException::withMessages(['unit_id' => 'This unit is not assigned to the template "' . $template->name . '".']);
+        }
+        $contract->fill(['contract_template_id' => $template->id, 'template_name' => $template->name, 'space_id' => $reservation->space_id, 'unit_id' => $reservation->unit_id]);
+        if (!$contract->exists || $contract->isDirty('contract_template_id')) {
+            $contract->fill(['title_ar' => $template->title_ar, 'title_en' => $template->title_en]);
+        }
+        $contract->setRelation('template', $template);
+        $contract->setRelation('previous', null);
+
+        $term = $this->derivedTerm($contract, $reservation);
+        $typed = fn ($field, $derived) => isset($data[$field]) && trim((string) $data[$field]) !== '' && !($old && (string) $data[$field] === (string) $old[$field]) ? $data[$field] : $derived;
+        $this->fillDraft($contract, $reservation, array_merge($data, [
+            'starts_on' => $term['starts_on'], 'ends_on' => $term['ends_on'], 'term_months' => $term['months'],
+            'contract_value' => $typed('contract_value', $term['contract_value']), 'duration_text' => $typed('duration_text', $term['duration_text']),
+            'save_to_member' => false,
+        ]), $by);
+        if ($contract->exists) {
+            $this->previews[$contract->id] = $reservation;
+        }
+    }
+
+    // the term a standalone draft takes from its proposed reservation (fillStandalone()): [starts_on, ends_on, months, contract_value, duration_text]
+    private function derivedTerm(Contract $contract, Reservation $reservation): array
+    {
+        // the proposed reservation's own term (user 2026-12-03: no term choice): its start → its end, its plan's lease period, its net
+        $months = self::leaseMonths($reservation, $reservation->start_at, $reservation->realEnd());
+        $startsOn = $reservation->start_at->copy()->startOfDay();
+        return [
+            'starts_on' => $startsOn->format('Y-m-d'),
+            'ends_on' => $this->termEnd($startsOn, null, $reservation)->format('Y-m-d'),
+            'months' => $months,
+            'contract_value' => number_format(self::netPrice($reservation), 2, '.', ''),
+            'duration_text' => self::durationText($reservation),
+        ];
+    }
+
+    /**
+     * The member Confirm makes from the contract's typed party: an individual = the tenant; a company = its legal representative (the
+     * company name = legal_name, + register / tax card); the first mobile (+ the second as other_phone), the ID number (5–20 letters /
+     * digits), email, title, activity. The MemberService::create() shape.
+     */
+    public function newMemberData(Contract $contract): array
+    {
+        $company = $contract->party_type === 'company';
+        $phones = array_values(array_filter(array_map(fn ($phone) => Member::cleanPhone(trim($phone)), preg_split('/\s+-\s+|[\/,;|]/', (string) $contract->tenant_mobile)),
+            fn ($phone) => (string) $phone !== ''));
+        $id = trim((string) $contract->tenant_national_id);
+        return [
+            'name' => trim((string) ($company ? ($contract->tenant_representative ?: $contract->tenant_name) : $contract->tenant_name)),
+            'phone' => (string) ($phones[0] ?? ''),
+            'other_phone' => $phones[1] ?? null,
+            'email' => filter_var((string) $contract->tenant_email, FILTER_VALIDATE_EMAIL) ? $contract->tenant_email : null,
+            'national_number' => preg_match('/^[A-Za-z0-9]{5,20}$/', $id) ? $id : null,
+            'id_type' => preg_match('/^[A-Za-z0-9]{5,20}$/', $id) ? (ctype_digit($id) ? 'national_id' : 'passport') : null,
+            'legal_name' => $company ? $contract->tenant_name : null,
+            'representative_name' => $company ? $contract->tenant_representative : null,
+            'representative_title' => $contract->tenant_title,
+            'commercial_register' => $company ? $contract->tenant_commercial_register : null,
+            'tax_number' => $company ? $contract->tenant_tax_number : null,
+            'activity' => $contract->activity,
+        ];
+    }
+
+    // the Confirm page's member choice: the phone's match (pre-chosen) or a new member from the typed party
+    public function memberChoice(Contract $contract): array
+    {
+        $new = $this->newMemberData($contract);
+        $match = app(\Modules\MemberModule\app\Services\MemberService::class)->findByPhone((int) $contract->account_id, $new['phone']);
+        return ['source' => $match ? 'existing' : 'new', 'match' => $match, 'new' => $new];
+    }
+
+    /**
+     * Confirm (a standalone draft; contracts.draft + reservations.create): in ONE transaction — the member (new from the typed party:
+     * refused when its mobile already belongs to a member; or the existing one chosen), the reservation = ReservationService::create()
+     * (the reservation form's inputs, checked by its rules incl. availability), the contract linked (reservation, member, place) and its
+     * fields refreshed from the saved reservation: term (start, end), value before tax, amount, duration; the party fields left empty =
+     * the member's (fieldDefaults()); overlap + unit number checked again. Logged (contract_events: confirmed). [contract, reservation]
+     */
+    public function confirm(int $accountId, $id, array $data, Model $user): array
+    {
+        return DB::transaction(function () use ($accountId, $id, $data, $user) {
+            $contract = $this->contractRepository->forAccount($accountId)->lockForUpdate()->findOrFail($id);
+            if (!$this->can($contract, 'confirm', $user)) {
+                throw ValidationException::withMessages(['status' => 'Only a draft without a reservation can be confirmed: this one is ' . strtolower($contract->status_label) . ($contract->reservation_id ? ' (reservation #' . $contract->reservation_id . ')' : '') . '.']);
+            }
+            $memberService = app(\Modules\MemberModule\app\Services\MemberService::class);
+            $newMember = ($data['member_source'] ?? 'new') === 'new';
+            if ($newMember) {
+                $party = $this->newMemberData($contract);
+                if ($party['name'] === '' || !preg_match(Account::PHONE_REGEX, $party['phone'])) {
+                    throw ValidationException::withMessages(['member_source' => 'The contract needs the tenant\'s name and a valid mobile to make the member (Edit Draft), or choose an existing member.']);
+                }
+                if ($match = $memberService->findByPhone($accountId, $party['phone'])) {
+                    throw ValidationException::withMessages(['member_source' => 'This mobile belongs to ' . $match->name . ' (' . $match->phone . '): choose Existing member.']);
+                }
+                if (!\Illuminate\Support\Facades\Gate::forUser($user)->allows('members.create')) {
+                    throw ValidationException::withMessages(['member_source' => 'You can\'t add members: choose an existing member.']);
+                }
+                $memberId = $memberService->create($accountId, $party, $user)->id;
+            } else {
+                $memberId = (int) ($data['member_id'] ?? 0);
+                if (!$memberId || !Member::where('account_id', $accountId)->whereKey($memberId)->exists()) {
+                    throw ValidationException::withMessages(['member_id' => 'Choose the member.']);
+                }
+            }
+            $saved = app(\Modules\ReservationModule\app\Services\ReservationService::class)->create($accountId, array_merge($data, [
+                'member_id' => $memberId, 'package_id' => null, 'is_repeat' => false, 'renewal_of' => null,
+            ]), $user);
+            $reservation = $this->findReservation($accountId, $saved->id);
+
+            unset(self::$contracts[$accountId], $this->previews[$contract->id]);
+            $contract->fill(['reservation_id' => $reservation->id, 'member_id' => $memberId, 'space_id' => $reservation->space_id, 'unit_id' => $reservation->unit_id]);
+            $contract->setRelation('reservation', $reservation);
+            $contract->load('template');
+            $term = $this->derivedTerm($contract, $reservation);
+            $startsOn = \Illuminate\Support\Carbon::parse($term['starts_on']);
+            $endsOn = \Illuminate\Support\Carbon::parse($term['ends_on']);
+            $this->assertNoOverlap($contract, $reservation, $startsOn, $endsOn, (string) $contract->unit_number);
+            $this->checkNumber($contract, $reservation, trim((string) $contract->unit_number), null);
+            $defaults = $this->fieldDefaults($reservation, $term['months']);
+            foreach (array_merge(self::TENANT_FIELDS, ['activity']) as $field) {
+                if (trim((string) $contract->{$field}) === '' && ($defaults[$field] ?? '') !== '') {
+                    $contract->{$field} = $defaults[$field];
+                }
+            }
+            if ($contract->party_type !== 'company') {
+                $contract->fill(['tenant_commercial_register' => null, 'tenant_tax_number' => null]);
+            }
+            $member = $reservation->member;
+            $contract->fill([
+                'company_id' => $contract->party_type === 'company' && $member && self::legalCompany($member) ? (int) $member->company_id : 0,
+                'starts_on' => $startsOn, 'ends_on' => $endsOn, 'term_months' => $term['months'],
+                'amount' => $reservation->dueAmount(), 'term_amount' => (float) $term['contract_value'], 'duration_text' => $term['duration_text'],
+            ]);
+            $contract->confirmed_at = now();
+            $contract->confirmed_by = $user->getKey();
+            $contract->save();
+            $this->event($contract, 'confirmed', $user, null, null, ['reservation_id' => $reservation->id, 'member_id' => $memberId, 'new_member' => $newMember]);
+            unset(self::$contracts[$accountId]);
+            return [$contract, $reservation];
+        });
+    }
+
+    // Cancel a draft not confirmed (anyone with contracts.draft, a reason): status cancelled — its unit number is free again; logged
+    public function cancelDraft(int $accountId, $id, string $reason, Model $user): Contract
+    {
+        return DB::transaction(function () use ($accountId, $id, $reason, $user) {
+            $contract = $this->contractRepository->forAccount($accountId)->lockForUpdate()->findOrFail($id);
+            if (!$this->can($contract, 'cancel_draft', $user)) {
+                throw ValidationException::withMessages(['reason' => 'Only a draft without a reservation can be cancelled here: this one is ' . strtolower($contract->status_label) . '.']);
+            }
+            $contract->cancelled_at = now();
+            $contract->cancel_reason = trim($reason);
+            $contract->status = 'cancelled';
+            $contract->save();
+            $this->event($contract, 'cancelled', $user, now()->startOfDay(), $reason, ['unconfirmed' => true]);
+            unset(self::$contracts[$accountId]);
+            return $contract;
+        });
     }
 
     // a draft only: the owner any draft, an employee their own (soft delete)
@@ -1497,12 +1853,17 @@ class ContractService
      * The PDF's data in $lang (ar | en): an issued contract = only its snapshot (title, rendered text, values); a draft = live
      * (the template / owner's text with today's values). null text = no such language.
      */
-    public function pdfData(int $accountId, $id, string $lang): array
+    public function pdfData(int $accountId, $id, string $lang, bool $plain = false): array
     {
         $contract = $this->findContract($accountId, $id);
         if ($contract->isDraft()) {
-            $reservation = $contract->reservation ?? abort(404);
-            $values = $this->variables($reservation, $lang, $this->contractVariables($contract));
+            $reservation = $this->reservationOf($contract) ?? abort(404);
+            // "Print without watermark" (2026-12-03): the contract number left blank (a draft set back from issued keeps one)
+            $input = $this->contractVariables($contract);
+            if ($plain) {
+                $input['contract_no'] = null;
+            }
+            $values = $this->variables($reservation, $lang, $input);
             $source = $this->sourceText($contract, $lang);
             $body = $source ? self::render($source, $values) : null;
             $title = $this->printedTitle($contract, $lang, $this->isAnnex($contract, $lang));
@@ -1519,6 +1880,7 @@ class ContractService
             'annex' => $this->isAnnex($contract, $lang),
             'title' => $title ?: ($lang === 'en' ? 'Contract' : 'عقد'),
             'account' => Account::settingsOf($accountId),
+            'plain' => $plain && $contract->isDraft(),
         ];
     }
 

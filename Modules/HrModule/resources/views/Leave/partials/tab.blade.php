@@ -38,9 +38,10 @@
     <div class="advance-details__label">Leaves of {{ $year }}</div>
     @forelse ($leaves as $leave)
         <div @class(['adjustment-row', 'adjustment-row--muted' => $leave->trashed()])
-            title="{{ $leave->notes ? $leave->notes . ' · ' : '' }}by {{ $leave->creatable?->userable?->displayName() ?? '-' }} · {{ $leave->created_at?->format('d-m-Y') }}{{ $leave->trashed() ? ' · Cancelled: ' . $leave->delete_reason : '' }}">
+            title="by {{ $leave->creatable?->userable?->displayName() ?? '-' }} · {{ $leave->created_at?->format('d-m-Y') }}{{ $leave->trashed() ? ' · Cancelled: ' . $leave->delete_reason : '' }}">
             <span class="badge {{ $leave->type?->is_paid ? 'badge-status-info' : 'badge-status-danger' }}">{{ $leave->type?->name ?? '-' }}</span>
             <span class="whitespace-nowrap">{{ $leave->datesText() }}</span>
+            <x-note-tip :text="trim(($leave->trashed() && $leave->delete_reason ? 'Cancelled: ' . $leave->delete_reason . ($leave->notes ? PHP_EOL . PHP_EOL : '') : '') . $leave->notes)" />
             @if ($leave->attachment)
                 <a href="{{ route($area . '.hr.leaves.file', [$staff->id, $leave->id]) }}" target="_blank" title="{{ $leave->attachment_name }}"><i data-lucide="paperclip" class="inline h-4 w-4"></i></a>
             @elseif ($leave->type?->needs_attachment && !$leave->trashed())

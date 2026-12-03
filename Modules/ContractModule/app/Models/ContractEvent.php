@@ -16,7 +16,7 @@ class ContractEvent extends Model
 
     const UPDATED_AT = null;
 
-    const TYPES = ['issued' => 'Issued', 'signed' => 'Signed', 'back_to_draft' => 'Back to draft', 'ended' => 'Ended', 'terminated' => 'Terminated (left)', 'restored' => 'Restored (undo left)', 'cancelled' => 'Cancelled'];
+    const TYPES = ['issued' => 'Issued', 'signed' => 'Signed', 'back_to_draft' => 'Back to draft', 'ended' => 'Ended', 'terminated' => 'Terminated (left)', 'restored' => 'Restored (undo left)', 'cancelled' => 'Cancelled', 'confirmed' => 'Confirmed (reservation made)'];
 
     protected $fillable = ['account_id', 'contract_id', 'type', 'event_date', 'reason', 'data'];
 

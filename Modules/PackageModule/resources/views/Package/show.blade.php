@@ -103,6 +103,7 @@
                                     class="font-medium">
                                     @include('reservationmodule::Reservation.partials.row-place')
                                 </a>
+                                <x-note-tip :text="$reservation->notes" />
                             </td>
                             <td>
                                 <a href="{{ route($area . '.reservations.show', $reservation->id) }}" data-modal

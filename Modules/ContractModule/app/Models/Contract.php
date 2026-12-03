@@ -30,6 +30,9 @@ class Contract extends Model
 
     const PARTY_TYPES = ['individual' => 'Individual (the member)', 'company' => 'Company (the member\'s company)'];
 
+    // the Contracts list "Confirmed" filter ("Contract first", 2026-12-03)
+    const CONFIRM_FILTERS = ['not_confirmed' => 'Not confirmed', 'confirmed' => 'Made from a reservation / confirmed'];
+
     // the Contracts list "Ending" filter
     const ENDING_FILTERS = ['soon' => 'Ending soon', 'ended' => 'Ended, not renewed'];
 
@@ -80,6 +83,8 @@ class Contract extends Model
         'term_amount' => 'float',
         'deposit_amount' => 'float',
         'values' => 'array',
+        'draft_data' => 'array',
+        'confirmed_at' => 'datetime',
         'issued_at' => 'datetime',
         'signed_on' => 'date',
         'ended_on' => 'date',
@@ -150,6 +155,18 @@ class Contract extends Model
         return $this->status === 'draft';
     }
 
+    // "Contract first" (2026-12-03): made without a reservation (its proposed reservation = draft_data)
+    public function isStandalone(): bool
+    {
+        return $this->draft_data !== null;
+    }
+
+    // a standalone draft not confirmed yet (no reservation): no issue / sign, no payments, in no report
+    public function isUnconfirmed(): bool
+    {
+        return $this->isStandalone() && !$this->reservation_id;
+    }
+
     public function isRenewal(): bool
     {
         return $this->kind === 'renewal';
@@ -201,6 +218,12 @@ class Contract extends Model
                 }
             });
         }
+        // Not confirmed = a standalone draft without its reservation (cancelled ones too: the status filter narrows it)
+        match ($filters['confirmed'] ?? null) {
+            'not_confirmed' => $query->whereNotNull('contracts.draft_data')->where('contracts.reservation_id', 0),
+            'confirmed' => $query->where('contracts.reservation_id', '>', 0),
+            default => null,
+        };
         foreach (['status', 'space_id', 'unit_id'] as $field) {
             if (!empty($filters[$field])) {
                 $query->where('contracts.' . $field, $filters[$field]);

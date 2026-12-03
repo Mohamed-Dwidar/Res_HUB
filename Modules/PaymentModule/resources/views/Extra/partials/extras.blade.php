@@ -60,7 +60,7 @@
                         <td class="whitespace-nowrap">{{ $extra->date?->format($dateFormat) }}</td>
                         <td>
                             {{ $extra->item }}
-                            @include('layoutmodule::partials.note-tip', ['note' => $extra->notes])
+                            <x-note-tip :text="$extra->notes" />
                         </td>
                         <td class="whitespace-nowrap">{{ rtrim(rtrim(number_format($extra->quantity, 2), '0'), '.') }} × {{ number_format($extra->unit_price, 2) }}</td>
                         {{-- one line: the type badge · its income category (extras) --}}
@@ -125,7 +125,7 @@
                         <td class="whitespace-nowrap">{{ $extra->date?->format($dateFormat) }}</td>
                         <td>
                             {{ $extra->item }}
-                            @include('layoutmodule::partials.note-tip', ['note' => $extra->notes])
+                            <x-note-tip :text="$extra->notes" />
                             @if ($other)
                                 <div class="text-xs"><a href="{{ route($area . '.' . \Modules\PaymentModule\app\Services\ExtraService::kindOf($other) . 's.show', $other->id) }}" data-modal>
                                     <i data-lucide="arrow-left-right" class="inline h-3 w-3"></i> {{ $extra->move_from ? 'To' : 'From' }} {{ app(\Modules\PaymentModule\app\Services\MoveBalanceService::class)->name($other) }}</a></div>

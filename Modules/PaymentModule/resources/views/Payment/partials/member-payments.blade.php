@@ -64,7 +64,7 @@
                         <td><a href="{{ $showUrl }}" data-modal class="font-medium">#{{ $payment->payment_no }}</a></td>
                         <td class="cell-wrap">@include('paymentmodule::Payment.partials.row-source')</td>
                         <td>{{ $payment->paymentMethod?->name ?? '-' }}</td>
-                        <td class="whitespace-nowrap"><span class="badge {{ $payment->type_badge_class }}">{{ $payment->type_label }}</span>@include('layoutmodule::partials.note-tip', ['note' => $payment->note_tip])</td>
+                        <td class="whitespace-nowrap"><span class="badge {{ $payment->type_badge_class }}">{{ $payment->type_label }}</span><x-note-tip :text="$payment->note_tip" /></td>
                         <td class="cell-wrap">{{ $payment->creatable?->userable?->displayName() ?? $payment->creatable?->email ?? '-' }}</td>
                         <td class="whitespace-nowrap">
                             <span class="payments-block__icons">

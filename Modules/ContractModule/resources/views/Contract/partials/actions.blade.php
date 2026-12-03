@@ -12,6 +12,17 @@
 @foreach ($languages ?? ['ar'] as $lang)
     <a href="{{ route($area . '.contracts.pdf', ['id' => $contract->id, 'lang' => $lang]) }}" target="_blank" class="btn btn-secondary {{ $size }}"><i data-lucide="file-down"></i> PDF {{ strtoupper($lang) }}</a>
 @endforeach
+{{-- a draft printed without the DRAFT watermark, its number blank (2026-12-03; every print in the Access Log): only a draft with no
+     reservation yet (can() plain_pdf) --}}
+@if ($contractService->can($contract, 'plain_pdf', $user) && empty($compact))
+    @foreach ($languages ?? ['ar'] as $lang)
+        <a href="{{ route($area . '.contracts.pdf', ['id' => $contract->id, 'lang' => $lang, 'plain' => 1]) }}" target="_blank" class="btn btn-secondary {{ $size }}"
+            title="Print without watermark (no number; logged in the Access Log)"><i data-lucide="printer"></i> No Watermark {{ strtoupper($lang) }}</a>
+    @endforeach
+@endif
+@if ($contractService->can($contract, 'confirm', $user) && Gate::allows('reservations.create'))
+    <a href="{{ route($area . '.contracts.confirm', $contract->id) }}" class="btn btn-pay {{ $size }}" title="Make the reservation from this draft"><i data-lucide="calendar-check"></i> Confirm</a>
+@endif
 @if ($contractService->can($contract, 'edit', $user))
     <a href="{{ route($area . '.contracts.edit', $contract->id) }}" class="btn btn-secondary {{ $size }}" title="Its fields and its wording (a full page)"><i data-lucide="pencil"></i> Edit Draft</a>
 @endif
@@ -38,6 +49,9 @@
 @endif
 @if ($contractService->can($contract, 'cancel', $user))
     <a href="{{ route('account.contracts.close', [$contract->id, 'cancel']) }}" data-modal class="btn btn-secondary {{ $size }}" title="Void it (the owner only)"><i data-lucide="ban"></i> Cancel</a>
+@endif
+@if ($contractService->can($contract, 'cancel_draft', $user))
+    <a href="{{ route($area . '.contracts.cancel-draft', $contract->id) }}" data-modal class="btn btn-secondary {{ $size }}" title="Cancel this draft (a reason; frees its unit number)"><i data-lucide="ban"></i> Cancel Draft</a>
 @endif
 @if ($contractService->can($contract, 'delete', $user))
     <form method="POST" action="{{ route($area . '.contracts.destroy', $contract->id) }}" class="inline-form" data-ajax

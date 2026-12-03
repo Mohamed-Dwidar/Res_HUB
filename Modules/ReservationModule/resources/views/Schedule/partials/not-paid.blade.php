@@ -21,7 +21,7 @@
                                 {{-- a package (2026-11-18): name | period | Due (total) | Unpaid / Partially paid + due | Pay = its Cash In --}}
                                 <tr class="renewal-row">
                                     <td data-label="Member">
-                                        <span class="font-medium">{{ $reservation->member?->name ?? '-' }}</span>
+                                        <span class="font-medium">{{ $reservation->member?->name ?? '-' }}</span><x-note-tip :text="$reservation->notes" />
                                         @if ($reservation->member?->phone)<div class="text-xs text-slate-500">{{ $reservation->member->phone }}</div>@endif
                                     </td>
                                     <td data-label="Type">Package</td>
@@ -54,7 +54,7 @@
                             @php($view = \Modules\ReservationModule\app\Services\RenewalView::make($reservation, 'not_paid', $date, $isToday))
                             <tr class="renewal-row">
                                 <td data-label="Member">
-                                    <a href="{{ route($area . '.reservations.show', $reservation->id) }}" data-modal class="font-medium">{{ $reservation->member?->name ?? '-' }}</a>
+                                    <a href="{{ route($area . '.reservations.show', $reservation->id) }}" data-modal class="font-medium">{{ $reservation->member?->name ?? '-' }}</a><x-note-tip :text="$reservation->notes" />
                                     @if ($reservation->member?->phone)<div class="text-xs text-slate-500">{{ $reservation->member->phone }}</div>@endif
                                 </td>
                                 <td data-label="Type">{{ $reservation->subscriptionType?->name ?? '-' }}</td>

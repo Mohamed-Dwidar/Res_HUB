@@ -7,8 +7,15 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Modules\AccountModule\app\Models\Account;
+use Illuminate\Support\Facades\Gate;
+use Modules\ContractModule\app\Http\Requests\ContractCancelDraftRequest;
+use Modules\ContractModule\app\Http\Requests\ContractConfirmRequest;
 use Modules\ContractModule\app\Http\Requests\ContractRequest;
+use Modules\EmployeeModule\app\Services\AccessLogService;
+use Modules\ReservationModule\app\Models\Reservation;
+use Modules\ReservationModule\app\Services\ReservationService;
 use Modules\ContractModule\app\Http\Requests\ContractSignedRequest;
+use Modules\ContractModule\app\Models\Contract;
 use Modules\ContractModule\app\Models\ContractTemplate;
 use Modules\ContractModule\app\Services\ContractService;
 use Modules\SpaceModule\app\Services\SpaceService;
@@ -59,7 +66,7 @@ trait ContractActions
         return $this->table(['search' => $request->input('search.value')] + $request->all())->toJson();
     }
 
-    // No. | Tenant | Space › Unit | Term | Status | Created By | menu
+    // No. | Tenant | Member | Space › Unit | Term | Status | Created By | menu
     private function table(array $filters)
     {
         $query = $this->contractService->listQuery($this->accountId());
@@ -70,7 +77,7 @@ trait ContractActions
 
         return DataTables::eloquent($query)
             ->filter(function ($query) use ($filters, $today) {
-                $query->filter(Arr::only($filters, ['search', 'status', 'space_id', 'unit_id', 'date_from', 'date_to']));
+                $query->filter(Arr::only($filters, ['search', 'status', 'space_id', 'unit_id', 'date_from', 'date_to', 'confirmed']));
                 // Ending: issued / signed ending in the next N days | ended (before today) with no renewal annex
                 match ($filters['ending'] ?? null) {
                     'soon' => $query->whereIn('contracts.status', ['issued', 'signed'])->whereDate('contracts.ends_on', '>=', $today)
@@ -84,18 +91,29 @@ trait ContractActions
             ->setRowClass(fn ($contract) => $contract->status === 'cancelled' ? 'row-muted' : '')
             ->addColumn('number_html', fn ($contract) => view('contractmodule::Contract.partials.row-number', compact('contract'))->render())
             ->addColumn('tenant_html', fn ($contract) => view('contractmodule::Contract.partials.row-tenant', compact('contract'))->render())
-            ->addColumn('place', fn ($contract) => e(($contract->space?->name ?? '-') . ' › ' . ($contract->unit?->name ?? $contract->unit_text ?? '-')))
+            ->addColumn('member_html', fn ($contract) => view('contractmodule::Contract.partials.row-member', compact('contract'))->render())
+            // + the contract's unit no. under it when it has one (2026-12-03, user)
+            ->addColumn('place', fn ($contract) => e(($contract->space?->name ?? '-') . ' › ' . ($contract->unit?->name ?? $contract->unit_text ?? '-'))
+                . (trim((string) $contract->unit_number) !== '' ? '<div class="text-xs text-slate-500">رقم الوحدة: <bdo dir="ltr">' . e(trim($contract->unit_number)) . '</bdo></div>' : ''))
             ->addColumn('term_html', fn ($contract) => view('contractmodule::Contract.partials.row-term', ['contract' => $contract, 'today' => $today])->render())
             ->addColumn('status_html', fn ($contract) => view('contractmodule::Contract.partials.status', compact('contract'))->render())
             ->addColumn('by', fn ($contract) => e($contract->creatable?->userable?->displayName() ?? '-'))
             ->addColumn('actions', fn ($contract) => view('contractmodule::Contract.partials.row-actions', compact('contract'))->render())
-            ->rawColumns(['number_html', 'tenant_html', 'term_html', 'status_html', 'actions'])
-            ->only(['DT_RowId', 'DT_RowClass', 'number_html', 'tenant_html', 'place', 'term_html', 'status_html', 'by', 'actions']);
+            ->rawColumns(['number_html', 'tenant_html', 'member_html', 'place', 'term_html', 'status_html', 'actions'])
+            ->only(['DT_RowId', 'DT_RowClass', 'number_html', 'tenant_html', 'member_html', 'place', 'term_html', 'status_html', 'by', 'actions']);
     }
 
     // Create contract / Renew contract (?reservation_id=): the draft form, filled by ContractService::draftFor()
     public function create(Request $request)
     {
+        // "Contract first" (2026-12-03): no reservation = a standalone draft (the party typed, the proposed reservation's inputs)
+        if (!$request->filled('reservation_id')) {
+            return view('contractmodule::Contract.create', [
+                'reservation' => new Reservation(['account_id' => $this->accountId()]),
+                'draft' => $this->contractService->standaloneDraft($this->accountId()),
+                'terms' => $this->terms(),
+            ] + $this->standaloneOptions(null));
+        }
         $reservation = $this->contractService->findReservation($this->accountId(), $request->query('reservation_id'));
         try {
             $draft = $this->contractService->draftFor($reservation);
@@ -108,6 +126,13 @@ trait ContractActions
 
     public function store(ContractRequest $request)
     {
+        if ($request->isStandalone()) {
+            $contract = $this->contractService->createStandalone($this->accountId(), $request->validated(), Auth::user());
+            return response()->json([
+                'message' => 'The draft contract has been created (no reservation yet: Confirm it to make the reservation).',
+                'redirect' => $this->route('show', $contract->id),
+            ]);
+        }
         $contract = $this->contractService->createDraft($this->accountId(), $request->input('reservation_id'), $request->validated(), Auth::user());
 
         return response()->json([
@@ -138,8 +163,63 @@ trait ContractActions
     {
         $contract = $this->contractService->findContract($this->accountId(), $id);
         abort_unless($this->contractService->can($contract, 'edit', Auth::user()), 403, 'Only a draft can be edited.');
-        return view('contractmodule::Contract.edit', ['contract' => $contract, 'reservation' => $contract->reservation, 'terms' => $this->terms()]
-            + $this->contractService->editorData($contract->reservation, $contract));
+        $reservation = $this->contractService->reservationOf($contract) ?? abort(404);
+        return view('contractmodule::Contract.edit', ['contract' => $contract, 'reservation' => $reservation, 'terms' => $this->terms()]
+            + ($contract->isUnconfirmed() ? $this->standaloneOptions($reservation, $contract) : [])
+            + $this->contractService->editorData($reservation, $contract));
+    }
+
+    // the standalone draft page's extra data: the reservation form's drop menus (its saved choice: $reservation = the preview) + templates
+    // the place chain = Template -> Space -> Subscription Type -> Unit -> Plan (ContractService::standalonePlaceOptions())
+    private function standaloneOptions(?Reservation $reservation, ?Contract $contract = null): array
+    {
+        $options = app(ReservationService::class)->formOptions($this->accountId(), $reservation);
+        $place = $this->contractService->standalonePlaceOptions($this->accountId(), $options, $reservation, $contract?->contract_template_id ? (int) $contract->contract_template_id : null);
+        return ['standalone' => true, 'proposed' => $reservation, 'templates' => $this->contractService->contractTemplateOptions($this->accountId())]
+            + $place + $options;
+    }
+
+    // Confirm (a standalone draft): the reservation form pre-filled from the draft + the member choice (the phone's match / a new one)
+    public function confirmForm($contract)
+    {
+        Gate::authorize('reservations.create');
+        $contract = $this->contractService->findContract($this->accountId(), $contract);
+        abort_unless($this->contractService->can($contract, 'confirm', Auth::user()), 403, 'Only a draft without a reservation can be confirmed.');
+        $reservation = $this->contractService->reservationOf($contract);
+        return view('contractmodule::Contract.confirm', ['contract' => $contract, 'reservation' => $reservation,
+            'memberChoice' => $this->contractService->memberChoice($contract)]
+            + app(ReservationService::class)->formOptions($this->accountId(), $reservation));
+    }
+
+    public function confirm(ContractConfirmRequest $request, $contract)
+    {
+        Gate::authorize('reservations.create');
+        [$contract, $reservation] = $this->contractService->confirm($this->accountId(), $contract, $request->validated(), Auth::user());
+
+        return response()->json([
+            'message' => 'Reservation #' . $reservation->id . ' has been made and linked to the contract: issue it when ready.',
+            'reload' => true,
+            'redirect' => $this->route('show', $contract->id),
+        ]);
+    }
+
+    // Cancel a draft not confirmed (anyone with contracts.draft): the reason
+    public function cancelDraftForm($id)
+    {
+        $contract = $this->contractService->findContract($this->accountId(), $id);
+        abort_unless($this->contractService->can($contract, 'cancel_draft', Auth::user()), 403, 'Only a draft without a reservation can be cancelled here.');
+        return view('contractmodule::Contract.cancel-draft', compact('contract'));
+    }
+
+    public function cancelDraft(ContractCancelDraftRequest $request, $id)
+    {
+        $contract = $this->contractService->cancelDraft($this->accountId(), $id, $request->validated()['reason'], Auth::user());
+
+        return response()->json([
+            'message' => 'The draft has been cancelled' . ($contract->unit_number ? ' (unit number ' . $contract->unit_number . ' is free again)' : '') . '.',
+            'reload' => true,
+            'redirect' => $this->route('show', $contract->id),
+        ]);
     }
 
     public function update(ContractRequest $request, $id)
@@ -168,9 +248,21 @@ trait ContractActions
     public function pdf(Request $request, $id)
     {
         $lang = $request->query('lang') === 'en' ? 'en' : 'ar';
-        $data = $this->contractService->pdfData($this->accountId(), $id, $lang);
+        // ?plain=1 (2026-12-03): a draft printed without the DRAFT watermark, its number left blank — every such print in the Access Log
+        // allowed only on a draft without a reservation (ContractService::can() plain_pdf): with a reservation, not issued = 403
+        if ($request->boolean('plain')) {
+            abort_unless($this->contractService->can($this->contractService->findContract($this->accountId(), $id), 'plain_pdf', Auth::user()), 403,
+                'A draft with a reservation prints with the DRAFT watermark until it is issued.');
+        }
+        $data = $this->contractService->pdfData($this->accountId(), $id, $lang, $request->boolean('plain'));
         abort_unless($data['body'] !== null, 404, 'This contract has no ' . ($lang === 'en' ? 'English' : 'Arabic') . ' text.');
-        $watermark = ['draft' => 'DRAFT', 'cancelled' => 'CANCELLED'][$data['contract']->status] ?? null;
+        $watermark = $data['plain'] ? null : (['draft' => 'DRAFT', 'cancelled' => 'CANCELLED'][$data['contract']->status] ?? null);
+        if ($data['plain']) {
+            app(AccessLogService::class)->record('export', Auth::user(), [
+                'page' => 'Draft contract PDF without watermark · draft #' . $data['contract']->id . ' (' . strtoupper($lang) . ')',
+                'format' => 'pdf', 'subject' => $data['contract'],
+            ], true);
+        }
 
         // Cairo everywhere (autoLangToFont would print Arabic in mpdf's XB Riyaz, 2026-11-25); without its files: mpdf's own fonts
         $cairo = is_file(config('pdf.font_path') . 'Cairo-Regular.ttf');
@@ -194,9 +286,18 @@ trait ContractActions
             $config['default_font'] = 'dejavusans';
         }
 
+        // the file name (user 2026-12-03): "عقد <unit name> <unit no.>.pdf" (e.g. عقد Virtual Office V 105.pdf; the English text + " (EN)");
+        // also the PDF's own title (the tab title; browsers save an inline PDF by it); the old name = the ASCII fallback of old browsers
+        $contract = $data['contract'];
+        $ascii = 'contract-' . (!$data['plain'] && $contract->contract_no ? $contract->contract_no : 'draft-' . $contract->id) . ($lang === 'en' ? '-en' : '') . '.pdf';
+        $unit = trim((string) $contract->unit?->name);
+        $title = $unit !== '' ? trim(str_replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], ' ', 'عقد ' . $unit . ' ' . trim((string) $contract->unit_number))) . ($lang === 'en' ? ' (EN)' : '') : null;
+        $name = $title ? $title . '.pdf' : $ascii;
+        $data['fileTitle'] = $title;
+
         $pdf = Pdf::loadView('contractmodule::Contract.pdf', $data, [], $config)->output();
-        $name = 'contract-' . ($data['contract']->contract_no ?: 'draft-' . $data['contract']->id) . ($lang === 'en' ? '-en' : '') . '.pdf';
-        return response($pdf, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline; filename="' . $name . '"']);
+        return response($pdf, 200, ['Content-Type' => 'application/pdf',
+            'Content-Disposition' => \Symfony\Component\HttpFoundation\HeaderUtils::makeDisposition('inline', $name, $ascii)]);
     }
 
     // Upload signed: the signing date + the scan (an issued contract; a signed one's scan = the owner)

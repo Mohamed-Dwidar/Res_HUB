@@ -54,6 +54,51 @@ class ReservationService
         return $this->reservationRepository->forAccount($accountId)->with('creatable.userable', 'repeat', 'repeats', 'unit.color')->findOrFail($id);
     }
 
+    /**
+     * The reservation form's drop menus (the add / edit / Renew form; the ContractModule "Contract first" draft and Confirm pages,
+     * 2026-12-03): subscription types (with can repeat), packages, companies (member quick add), the place tree and the saved
+     * choice's spaces / units / plans. The Renew form: member / package / type are fixed hidden inputs, their menus are not shown.
+     */
+    public function formOptions($accountId, ?Reservation $reservation = null): array
+    {
+        $renewing = $reservation && !$reservation->exists && $reservation->renewal_of;
+        $options = [
+            'subscriptionTypes' => $renewing ? [] : app(\Modules\SpaceModule\app\Services\SubscriptionTypeService::class)->reservationOptions($accountId),
+            'packages' => $renewing ? [] : $this->packageService->options($accountId, $reservation?->package_id),
+            'companies' => $renewing ? [] : app(\Modules\CompanyModule\app\Services\CompanyService::class)->options($accountId),
+            'placeTree' => $tree = $this->placeTree($accountId),
+            'spaces' => [], 'units' => [], 'plans' => [],
+        ];
+        if ($reservation) {
+            $options['spaces'] = collect($tree['spaces'][$reservation->subscription_type_id] ?? [])->pluck('name', 'id')->all();
+            $options['units'] = $tree['units'][$reservation->subscription_type_id . '-' . $reservation->space_id] ?? [];
+            $options['plans'] = $reservation->unit_id ? ($tree['plans'][$reservation->unit_id] ?? []) : [];
+        }
+        return $options;
+    }
+
+    /**
+     * A reservation as create() would build it, NOT saved (the ContractModule "Contract first" draft, 2026-12-03): the same
+     * reservationData() (period, plan amount, discount), applyIncrease() and applyTax() (TaxSnapshot), no member / package, never
+     * a renewal or repeat; place relations set. What a standalone draft contract prints and costs = this; Confirm = create().
+     * $creator: whose rules apply (an employee: the plan's renewal increase).
+     */
+    public function preview($accountId, array $data, ?Model $creator = null): Reservation
+    {
+        $data = array_merge($data, ['package_id' => null, 'member_id' => 0, 'is_repeat' => false, 'renewal_of' => null, 'notes' => null]);
+        $reservation = $this->reservationRepository->makeModel()->newInstance($this->reservationData($accountId, $data) + [
+            'account_id' => $accountId,
+            'reservation_status_id' => $this->statusService->defaultId($accountId),
+        ]);
+        $this->applyIncrease($reservation, $data, $creator ? $this->paymentService->isOwner($creator) : false);
+        $this->applyTax($reservation, $accountId, $data, true);
+        $reservation->setRelation('unit', Unit::with('color')->find($reservation->unit_id));
+        $reservation->setRelation('space', \Modules\SpaceModule\app\Models\Space::find($reservation->space_id));
+        $reservation->setRelation('plan', Plan::find($reservation->plan_id));
+        $reservation->setRelation('subscriptionType', SubscriptionType::find($reservation->subscription_type_id));
+        return $reservation;
+    }
+
     // $creator: the logged in user (account or employee) who makes the reservation
     // $data['renewal_of']: the period it renews (the Renew form), checked again here (renewalError())
     public function create($accountId, array $data, Model $creator)
@@ -323,6 +368,19 @@ class ReservationService
     }
 
     /**
+     * The notes a renewal copies (2026-12-03, user): the period's own notes without the lines the system wrote about THAT period
+     * (unpaidRenewalNote() "Renewed before #X was paid …", cancelPaidNote() "[date] <status> with payments of …"); null = none.
+     */
+    private function renewalNotes(?string $notes): ?string
+    {
+        $lines = array_filter(preg_split('/\r\n|\r|\n/', (string) $notes), fn ($line) => !preg_match('/^Renewed before #\d+ was paid \(/', $line)
+            && !preg_match('/^\[\d{2}-\d{2}-\d{4} \d{2}:\d{2} [AP]M\] .+ with payments of [\d,.]+ by /', $line));
+        $notes = trim(implode("\n", $lines));
+
+        return $notes === '' ? null : $notes;
+    }
+
+    /**
      * Renewing a period that still owes (2026-10-29, revised the same day: the owner AND employees): null when it is paid; else the
      * reason is required (unpaid_renewal_reason) and the notes line "Renewed before #X was paid (it owed Y) by …" is returned.
      */
@@ -370,7 +428,8 @@ class ReservationService
 
     /**
      * The next period of a subscription (the "Renew" form, not saved): same member, package, type, space, unit, plan,
-     * amounts; no notes; renewal_of = the subscription. A date plan: its last day = the DATE of its end (an imported end at 00:00
+     * amounts; the notes copied (2026-12-03, user: every renewal; without the system lines, renewalNotes(), editable in the
+     * form); renewal_of = the subscription. A date plan: its last day = the DATE of its end (an imported end at 00:00
      * is that day, an app end is 23:59:59 of it — the next period of the imported data starts the day after in 501 / 544 cases,
      * 2026-10-14), so it starts the day after, no overlap; its end follows the plan's lease period and the carried anchor day
      * (a month / year plan, Reservation::anchoredEnd(), 2026-10-23: 31-01 → 28-02 → 31-03 …; a multi-year period renews for
@@ -405,7 +464,7 @@ class ReservationService
         $renewal->forceFill([
             'start_at' => $start,
             'end_at' => $newEnd,
-            'notes' => null,
+            'notes' => $this->renewalNotes($subscription->notes),
             'renewal_of' => $subscription->id,
         ]);
         // the fixed discount is one-off (2026-11-17): copied only with "Repeat on renewal"

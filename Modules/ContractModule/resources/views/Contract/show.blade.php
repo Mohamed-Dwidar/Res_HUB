@@ -22,7 +22,11 @@
         <span class="text-sm text-slate-500">{{ $contract->member?->phone }}</span>
     </div>
 
-    @if ($contract->isDraft())
+    @if ($contract->isDraft() && $contract->isUnconfirmed())
+        {{-- "Contract first" (2026-12-03) --}}
+        <div class="notice mt-4">A draft without a reservation (no payments, in no report). Print it (with or without the watermark), then <b>Confirm</b> to make the reservation; issue after that.
+            @if ($missing) To issue it later, fill {{ implode(', ', $missing) }}.@endif</div>
+    @elseif ($contract->isDraft())
         @if ($missing)
             <div class="notice mt-4">To issue it, fill {{ implode(', ', $missing) }}: <a href="{{ route($area . '.contracts.edit', $contract->id) }}" class="font-medium text-primary">Edit Draft</a>.</div>
         @else
@@ -38,6 +42,11 @@
         <div><dt>Reservation</dt><dd>
             @if ($contract->reservation_id)
                 <a href="{{ route($area . '.reservations.show', $contract->reservation_id) }}" data-modal class="font-medium">#{{ $contract->reservation_id }}</a>
+                @if ($contract->confirmed_at) <span class="text-slate-500">· confirmed from a draft {{ $contract->confirmed_at->format($dateFormat . ' h:i A') }}</span>@endif
+            @elseif ($contract->isStandalone() && ($proposed = app(\Modules\ContractModule\app\Services\ContractService::class)->reservationOf($contract)))
+                <span class="text-slate-500">Proposed:</span> {{ $proposed->subscriptionType?->name }} · {{ $proposed->plan?->name }} ·
+                {{ $proposed->start_at?->format($dateFormat) }} → {{ $proposed->realEnd()?->format($dateFormat) }} ·
+                {{ number_format($proposed->dueAmount(), 2) }}@if ($proposed->isTaxed()) <span class="badge badge-status-info">Invoice</span>@endif
             @else - @endif
         </dd></div>
         @if ($contract->renewal_of)

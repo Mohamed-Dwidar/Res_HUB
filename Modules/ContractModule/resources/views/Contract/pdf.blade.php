@@ -8,7 +8,8 @@
 @php
     $ar = $lang === 'ar';
     $t = $ar ? ['no' => 'عقد رقم', 'draft' => 'مسودة', 'page' => 'صفحة', 'of' => 'من'] : ['no' => 'Contract No.', 'draft' => 'Draft', 'page' => 'Page', 'of' => 'of'];
-    $number = $contract->contract_no ? $t['no'] . ' ' . $contract->contract_no : $t['no'] . ' — ' . $t['draft'];
+    // printed without the watermark (2026-12-03): no number, no "draft"
+    $number = !empty($plain) ? $t['no'] : ($contract->contract_no ? $t['no'] . ' ' . $contract->contract_no : $t['no'] . ' — ' . $t['draft']);
     $account = $account ?? null;
     $logo = $account?->logo && is_file(public_path('uploads/accounts/' . $account->id . '/' . $account->logo))
         ? public_path('uploads/accounts/' . $account->id . '/' . $account->logo)
@@ -18,7 +19,8 @@
 <html @if ($ar) dir="rtl" lang="ar" @else lang="en" @endif>
 <head>
     <meta charset="utf-8">
-    <title>{{ $number }}</title>
+    {{-- the PDF's title = its file name ("عقد <unit> <unit no.>", ContractActions::pdf(), 2026-12-03) --}}
+    <title>{{ $fileTitle ?? $number }}</title>
     <link rel="stylesheet" href="{{ public_path('assets/css/pdf.css') }}">
 </head>
 <body class="contract-pdf {{ $ar ? 'contract-pdf--rtl' : '' }}">

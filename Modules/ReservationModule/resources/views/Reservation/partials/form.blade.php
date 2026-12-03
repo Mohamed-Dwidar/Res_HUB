@@ -7,9 +7,15 @@
     The package locks the member, the plan fills the amount; the discount type (% or fixed amount) gives the net amount
     (custom.js "Reservation form"), the server calculates them again (and the subscription day from the start date).
     The status is not chosen here (a new reservation gets the first active status, it is changed in another place).
+    $mode (optional, ContractModule "Contract first", 2026-12-03): 'contract_draft' = the standalone draft contract page (no Member
+    section: the party is typed on the contract; no repeat / renewal / notes; $reservation = ReservationService::preview() of its
+    draft_data, not saved) | 'contract_confirm' = Confirm a draft (the Member section = $memberChoice: the contract's typed party
+    as a new member, or an existing member — the phone's match pre-chosen; no repeat / renewal).
 --}}
 @php
     $area = request()->routeIs('employee.*') ? 'employee' : 'account';
+    $mode ??= null;
+    $contractMode = $mode !== null;
     // the unit capacity (data-capacity): 1 or 0 = the number of people is 1, the field is hidden (custom.js reservationCapacity())
     $unitOptions = collect($units)->mapWithKeys(fn ($unit) => [$unit['id'] => ['name' => $unit['name'], 'data' => ['capacity' => $unit['capacity']]]])->all();
     // data-time-based: the plan reservations have a start / end time (custom.js shows the time inputs)
@@ -48,7 +54,7 @@
     $renewed = $renewing ? $reservation->renewalOf : null;
     // opened from the Schedule page (+ New / a timeline slot: ?subscription_type_id=): the type is fixed (hidden, with its repeat
     // flag for custom.js reservationTypeOptions()), the popup title names it (create.blade.php)
-    $fixedType = $reservation && !$reservation->exists && !$renewing && $reservation->subscription_type_id
+    $fixedType = !$contractMode && $reservation && !$reservation->exists && !$renewing && $reservation->subscription_type_id
         && isset($subscriptionTypes[$reservation->subscription_type_id]) ? $subscriptionTypes[$reservation->subscription_type_id] : null;
     // "Book For": a saved reservation in a package opens on Package
     $bookFor = old('book_for', $reservation?->package_id ? 'package' : 'member');
@@ -56,7 +62,7 @@
     $anchorDay = ($renewing || $reservation?->exists) && $reservation->subscription_day ? $reservation->subscription_day : null;
     // an hourly reservation keeps its duration when the start / plan changes (custom.js reservationKeepDuration(), 2026-11-01):
     // edit, Renew and a Schedule slot (?start=) have one from the start; a fresh new form once its end is changed
-    $keepDuration = $reservation?->exists || $renewing || ($prefilled && request()->filled('start'));
+    $keepDuration = $reservation?->exists || $renewing || ($prefilled && request()->filled('start')) || ($contractMode && $reservation?->plan_id);
     // the renewal increase (2026-11-12): the renewal's price = the renewed period's + its increase (the discount % kept); employees
     // can't change it (amounts read only, the service enforces it), the owner can; data-renewal-price keeps it when custom.js
     // reservationPlanAmount() would refill the amount from the plan
@@ -107,6 +113,27 @@
             <div><dt>Package</dt><dd>{{ $reservation->package?->name ?? '#' . $reservation->package_id }}</dd></div>
         @endif
     </dl>
+@elseif ($mode === 'contract_draft')
+    {{-- the party is typed on the contract (معلومات المستأجر); the member is chosen / made at Confirm --}}
+@elseif ($mode === 'contract_confirm')
+    {{-- Confirm (2026-12-03): the member = a new one from the contract's typed party, or an existing one (the phone's match
+         pre-chosen, any other can be searched); ContractService::confirm() --}}
+    <input type="hidden" name="book_for" value="member">
+    <div class="form-section">Member</div>
+    <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
+        @include('layoutmodule::partials.field', ['name' => 'member_source', 'label' => 'Member', 'type' => 'select', 'required' => true,
+            'options' => ['new' => 'New member from the contract', 'existing' => 'Existing member'], 'value' => $memberChoice['source']])
+    </div>
+    <div class="mt-3" data-show-if="member_source=new">
+        <div class="text-slate-600">New member: <b dir="auto">{{ $memberChoice['new']['name'] ?: '-' }}</b> <span dir="ltr">{{ $memberChoice['new']['phone'] ?: '-' }}</span>
+            @if (!empty($memberChoice['new']['legal_name'])) · <span dir="auto">{{ $memberChoice['new']['legal_name'] }}</span>@endif</div>
+    </div>
+    <div class="grid grid-cols-1 gap-5 mt-3 md:grid-cols-1" data-show-if="member_source=existing">
+        @if ($memberChoice['match'])
+            <div class="notice">This mobile belongs to <b>{{ $memberChoice['match']->name }}</b> ({{ $memberChoice['match']->phone }}): chosen below.</div>
+        @endif
+        @include('membermodule::partials.member-select', ['member' => $memberChoice['match'], 'required' => true, 'companies' => $companies, 'commitment' => true])
+    </div>
 @else
 {{-- "Book for" decides the next field (user 2026-10-22): Member → the Member field + "New member" | Package → the package
      list, its member shown as text under it (custom.js reservationLockMember(); the server takes the package's member) --}}
@@ -136,6 +163,24 @@
 @if ($fixedType)
     <input type="hidden" name="subscription_type_id" value="{{ $reservation->subscription_type_id }}" data-can-repeat="{{ $fixedType['data']['can-repeat'] }}" data-booking-mode="{{ $fixedType['data']['booking-mode'] }}" data-period="{{ $fixedType['data']['period'] ?? 0 }}">
 @endif
+@if ($mode === 'contract_draft')
+{{-- the standalone draft contract (user 2026-12-03): the chain starts at the contract's template (above):
+     Template -> Subscription Type (of its units) -> Space (with its units of that type) -> Unit (of the template) -> Plan; no Number of
+     People (a reservation's, not the contract's: 1, set on Confirm); $placeTree / $spaces / $subscriptionTypes / $units =
+     ContractService::standalonePlaceOptions(), keys in data-place-key --}}
+<div class="grid grid-cols-1 gap-5 md:grid-cols-3">
+    @include('layoutmodule::partials.field', ['name' => 'subscription_type_id', 'label' => 'Subscription Type', 'type' => 'select', 'required' => true, 'searchable' => true,
+        'options' => ['' => '- Select -'] + $subscriptionTypes, 'value' => $reservation?->subscription_type_id ?: null,
+        'attrs' => 'data-place="types" data-parent="contract_template_id" data-place-key="contract_template_id" data-auto-single data-none="No units on this template"' . (empty($subscriptionTypes) ? ' disabled' : '')])
+</div>
+<div class="grid grid-cols-1 gap-5 mt-5 md:grid-cols-3">
+    @include('layoutmodule::partials.field', ['name' => 'space_id', 'label' => 'Space', 'type' => 'select', 'required' => true, 'searchable' => true,
+        'options' => ['' => '- Select -'] + $spaces, 'value' => $reservation?->space_id,
+        'attrs' => 'data-place="spaces" data-parent="subscription_type_id" data-place-key="contract_template_id subscription_type_id" data-auto-single data-none="No spaces"' . (empty($spaces) ? ' disabled' : '')])
+    @include('layoutmodule::partials.field', ['name' => 'unit_id', 'label' => 'Unit', 'type' => 'select', 'required' => true, 'searchable' => true,
+        'options' => ['' => '- Select -'] + $unitOptions, 'value' => $reservation?->unit_id,
+        'attrs' => 'data-place="units" data-parent="space_id" data-place-key="contract_template_id subscription_type_id space_id" data-auto-single data-none="No active units on this template for this space and type"' . (empty($unitOptions) ? ' disabled' : '')])
+@else
 @unless ($renewing || $fixedType)
 <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
     @include('layoutmodule::partials.field', ['name' => 'subscription_type_id', 'label' => 'Subscription Type', 'type' => 'select', 'required' => true, 'searchable' => true,
@@ -150,12 +195,15 @@
     @include('layoutmodule::partials.field', ['name' => 'unit_id', 'label' => 'Unit', 'type' => 'select', 'required' => true, 'searchable' => true,
         'options' => ['' => '- Select -'] + $unitOptions, 'value' => $reservation?->unit_id,
         'attrs' => 'data-place="units" data-parent="space_id" data-also="subscription_type_id" data-auto-single data-none="No active units for this space and subscription type"' . (empty($unitOptions) ? ' disabled' : '')])
+@endif
     @include('layoutmodule::partials.field', ['name' => 'plan_id', 'label' => 'Plan', 'type' => 'select', 'required' => true, 'searchable' => true,
         'options' => ['' => '- Select -'] + $planOptions, 'value' => $reservation?->plan_id,
         'attrs' => 'data-place="plans" data-parent="unit_id" data-auto-single data-none="No plans for this unit"' . (empty($planOptions) ? ' disabled' : ''),
         'hint' => 'The amount is filled from the plan.'])
-    {{-- the Renew form keeps the renewed period's number of people (hidden) --}}
-    @if ($renewing)
+    {{-- the Renew form keeps the renewed period's number of people (hidden); the standalone draft contract: none (1) --}}
+    @if ($mode === 'contract_draft')
+        <input type="hidden" name="number_of_peoples" value="1">
+    @elseif ($renewing)
         <input type="hidden" name="number_of_peoples" value="{{ $reservation->number_of_peoples ?: 1 }}">
     @else
         @include('layoutmodule::partials.field', ['name' => 'number_of_peoples', 'label' => 'Number of People', 'type' => 'number', 'required' => true,
@@ -164,7 +212,8 @@
 </div>
 
 <div class="form-section mt-8">Dates</div>
-<div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+{{-- one line, three columns (user 2026-12-03): Start Date | End Date | (empty) --}}
+<div class="grid grid-cols-1 gap-5 md:grid-cols-3">
     <div class="date-time-pair">
         @include('layoutmodule::partials.field', ['name' => 'start_at', 'label' => 'Start Date', 'type' => 'date', 'required' => true, 'value' => $startAt,
             'attrs' => $nightDates ? $nightDates . ' data-real-date="' . $now->format('Y-m-d') . '"' : ''])
@@ -173,11 +222,6 @@
             @include('layoutmodule::partials.field', ['name' => 'start_time', 'label' => 'Start Time', 'type' => 'time', 'required' => true, 'value' => $startTime])
         </div>
     </div>
-{{-- the Renew form: start and end on one line --}}
-@unless ($renewing)
-</div>
-<div class="grid grid-cols-1 gap-5 mt-5 md:grid-cols-3">
-@endunless
     <div class="date-time-pair">
         {{-- always required ("The reservation continues" removed 2026-10-15: a subscription is renewed by a new period, renewal_of) --}}
         @include('layoutmodule::partials.field', ['name' => 'end_at', 'label' => 'End Date', 'type' => 'date', 'required' => true,
@@ -200,14 +244,15 @@
 @php
     $discountType = old('discount_type', (float) ($reservation?->discount_fixed ?? 0) > 0 ? 'fixed' : 'percentage');
 @endphp
-{{-- one per line (user 2026-11-17): Amount, Discount, Net Amount — each one changes the others (custom.js reservationCalculate():
+{{-- Amount, Discount, Net Amount — each one changes the others (custom.js reservationCalculate():
      the net typed = the discount worked out in its type; net_typed tells the server to keep that exact net) --}}
 <input type="hidden" name="net_typed" value="0">
-<div class="grid grid-cols-1 gap-5">
+{{-- on one line (user 2026-12-03): Amount | Discount (its amount, then its type) | Net Amount --}}
+<div class="grid grid-cols-1 gap-5 md:grid-cols-3">
     @include('layoutmodule::partials.field', ['name' => 'amount', 'label' => 'Amount', 'type' => 'number', 'required' => true, 'value' => $reservation?->amount ?? 0,
         'attrs' => 'min="0" step="0.01" max="99999999"' . $amountAttrs, 'hint' => $priceLocked ? 'The renewal price (the previous price + the increase).' : null])
     @include('layoutmodule::partials.discount-field', ['type' => $discountType, 'percentage' => $reservation?->discount_percentage ?? 0,
-        'fixed' => $reservation?->discount_fixed ?? 0, 'locked' => $priceLocked])
+        'fixed' => $reservation?->discount_fixed ?? 0, 'locked' => $priceLocked, 'valueFirst' => true])
     @include('layoutmodule::partials.field', ['name' => 'net_amount', 'label' => 'Net Amount', 'type' => 'number', 'value' => $reservation?->net_amount ?? 0,
         'attrs' => 'min="0" step="0.01" data-net' . ($priceLocked ? ' readonly' : ''), 'hint' => $priceLocked ? null : 'Change the amount, the discount or the net: the others follow.'])
 </div>
@@ -254,17 +299,19 @@
     // created before the (back-dated) start date was set: the owner only, never pre-ticked (Account::isBackdated())
     $backdated = $taxesOn && $reservation?->exists && $taxAccount->isBackdated($reservation->created_at);
     $taxesOn = $taxesOn && !($backdated && $area !== 'account');
+    // the standalone draft contract (user 2026-12-03): no "Invoice requested" (the reservation's, chosen on Confirm)
+    $taxesOn = $taxesOn && $mode !== 'contract_draft';
 @endphp
 @if ($taxesOn)
     <div class="tax-box" data-tax-box data-vat-rate="{{ $taxAccount->vatRate() }}" data-table-rate="{{ $taxAccount->tableTaxRate() }}"
-        data-rounding="{{ $taxAccount->taxRounding() }}" data-keep="{{ $reservation?->exists || $renewing ? 1 : 0 }}"
+        data-rounding="{{ $taxAccount->taxRounding() }}" data-keep="{{ $reservation?->exists || $renewing || ($contractMode && $reservation?->plan_id) ? 1 : 0 }}"
         data-in-package="{{ $renewing && $reservation->package_id ? 1 : 0 }}"
         @if ($storedRule) data-stored-plan="{{ $reservation->plan_id }}"
             data-stored="{{ json_encode(['vat' => $storedRule->vatBasisPoints(), 'table' => $storedRule->tableBasisPoints(), 'inclusive' => $storedRule->inclusive, 'rounding' => $storedRule->rounding]) }}" @endif
         @if ($reservation?->exists) data-paid="{{ (float) $reservation->paid_amount }}" data-due="{{ $reservation->totalDue() }}" data-was="{{ $reservation->invoice_requested ? 1 : 0 }}"
             data-extras="{{ json_encode(app(\Modules\PaymentModule\app\Services\ExtraService::class)->amountsOf($reservation)) }}" @endif>
         @unless ($renewing && $reservation->package_id)
-            <div @unless ($renewing) data-show-if="book_for=member" @endunless>
+            <div @unless ($renewing || $contractMode) data-show-if="book_for=member" @endunless>
                 @include('layoutmodule::partials.checkbox', ['name' => 'invoice_requested', 'label' => 'Invoice requested',
                     'checked' => (bool) $reservation?->invoice_requested,
                     'hint' => 'Taxes are added only when the customer asks for an invoice (the plan sets which taxes).'])
@@ -282,22 +329,21 @@
 
 {{-- only when the subscription type can repeat (custom.js [data-type-allows]) --}}
 {{-- on create only: the copies are made when it is saved (not changed on edit) --}}
-@unless ($reservation?->exists || $renewing)
+@unless ($reservation?->exists || $renewing || $contractMode)
     <div data-type-allows="can-repeat">
         <div class="form-section mt-8">Repeat</div>
-        <div class="grid grid-cols-1 gap-5 md:grid-cols-4">
-            <div class="md:pt-8">
-                @include('layoutmodule::partials.checkbox', ['name' => 'is_repeat', 'label' => 'Repeat this reservation', 'checked' => false])
-            </div>
-            <div data-show-if="is_repeat">
+        @include('layoutmodule::partials.checkbox', ['name' => 'is_repeat', 'label' => 'Repeat this reservation', 'checked' => false])
+        {{-- one row (user 2026-12-03): Repeat Frequency | Repeat Every | Repeat Until --}}
+        <div class="grid grid-cols-1 gap-5 mt-5 md:grid-cols-3" data-show-if="is_repeat">
+            <div>
                 @include('layoutmodule::partials.field', ['name' => 'repeat_frequency', 'label' => 'Repeat Frequency', 'type' => 'select', 'searchable' => true, 'required' => true,
                     'options' => \Modules\ReservationModule\app\Models\Reservation::REPEAT_FREQUENCIES, 'value' => 'weekly'])
             </div>
-            <div data-show-if="is_repeat">
+            <div>
                 @include('layoutmodule::partials.field', ['name' => 'repeat_interval', 'label' => 'Repeat Every', 'type' => 'number', 'required' => true,
                     'value' => 1, 'attrs' => 'min="1" step="1" max="365"', 'hint' => 'e.g. 2 with weekly = every 2 weeks.'])
             </div>
-            <div data-show-if="is_repeat">
+            <div>
                 @include('layoutmodule::partials.field', ['name' => 'repeat_until', 'label' => 'Repeat Until', 'type' => 'date', 'required' => true,
                     'hint' => 'A copy of the reservation is added for each repeat until this date.'])
             </div>
@@ -305,7 +351,7 @@
     </div>
 @endunless
 
-@if ($renewalField)
+@if ($renewalField && !$contractMode)
     <div class="form-section mt-8">Renewal</div>
     <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
         @include('layoutmodule::partials.field', ['name' => 'renewal_of', 'label' => 'Renewal of #', 'type' => 'number', 'value' => $reservation->renewal_of,
@@ -317,6 +363,8 @@
     </div>
 @endif
 
+@unless ($mode === 'contract_draft')
 <div class="mt-5">
     @include('layoutmodule::partials.field', ['name' => 'notes', 'label' => 'Notes', 'type' => 'textarea', 'value' => $reservation?->notes])
 </div>
+@endunless

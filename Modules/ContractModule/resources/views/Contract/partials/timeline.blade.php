@@ -1,6 +1,6 @@
 {{--
     A contract with its renewal annexes, oldest first (Phase 3, 2026-11-25; ContractService::chain()): one box per item, full row —
-    the contract / annex icon (coloured by status) + title, the status + "This period" under it, View / PDF on the right; then the
+    the contract / annex icon (coloured by status) + title ("Contract · unit · from → to"), the unit no. + the status + "This period" under it, View / PDF on the right; then the
     period, value and date with icons. Built from the template's own utility classes (app.css: box, border, flex, gap …) so it looks
     right even in a popup opened from a page loaded before a custom.css change. $chain = the contracts; $current = the one to mark.
 --}}
@@ -18,8 +18,10 @@
                     <i data-lucide="{{ $item->isRenewal() ? 'refresh-cw' : 'file-text' }}" class="h-4 w-4"></i>
                 </span>
                 <div class="min-w-0 flex-1">
-                    <a href="{{ route($area . '.contracts.show', $item->id) }}" data-modal class="font-semibold">{{ $item->isRenewal() ? 'Renewal annex' : 'Contract' }} {{ $item->number_label }}</a>
+                    {{-- 2026-12-03 (user): "Contract · <unit> · <from> → <to>" (the number in the tooltip); the unit no. = a flag beside the status --}}
+                    <a href="{{ route($area . '.contracts.show', $item->id) }}" data-modal class="font-semibold" title="{{ $item->number_label }}">{{ $item->isRenewal() ? 'Renewal annex' : 'Contract' }}@if ($item->unit?->name) · {{ $item->unit->name }}@endif · <bdo dir="ltr">{{ $item->starts_on->format($dateFormat) }} → {{ $item->ends_on->format($dateFormat) }}</bdo></a>
                     <div class="mt-1 flex flex-wrap items-center gap-2">
+                        @include('contractmodule::Contract.partials.unit-no', ['contract' => $item])
                         @include('contractmodule::Contract.partials.status', ['contract' => $item])
                         @if ($isCurrent)<span class="badge badge-status-info">This period</span>@endif
                     </div>

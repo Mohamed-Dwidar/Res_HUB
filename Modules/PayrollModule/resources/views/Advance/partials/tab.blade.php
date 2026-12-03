@@ -57,9 +57,10 @@
             @forelse ($adjustments as $adjustment)
                 {{-- one line: badge · type · month · amount (right) · menu; reason / by / cancel reason in the tooltip --}}
                 <div @class(['adjustment-row', 'adjustment-row--muted' => $adjustment->trashed()])
-                    title="{{ $adjustment->reason }} · by {{ $adjustment->creatable?->userable?->displayName() ?? '-' }} · {{ $adjustment->created_at?->format('d-m-Y') }}{{ $adjustment->trashed() ? ' · Cancelled: ' . $adjustment->delete_reason : '' }}">
+                    title="by {{ $adjustment->creatable?->userable?->displayName() ?? '-' }} · {{ $adjustment->created_at?->format('d-m-Y') }}{{ $adjustment->trashed() ? ' · Cancelled: ' . $adjustment->delete_reason : '' }}">
                     <span class="badge {{ $adjustment->isDeduction() ? 'badge-status-danger' : 'badge-status-success' }}">{{ $adjustment->type?->kind_label }}</span>
                     <span class="adjustment-row__type">{{ $adjustment->type?->name ?? '-' }}</span>
+                    <x-note-tip :text="trim($adjustment->reason . ($adjustment->trashed() && $adjustment->delete_reason ? PHP_EOL . PHP_EOL . 'Cancelled: ' . $adjustment->delete_reason : ''))" />
                     <span class="text-slate-500 whitespace-nowrap">{{ $adjustment->period->format('M Y') }}</span>
                     <b @class(['adjustment-row__amount', 'text-danger' => $adjustment->isDeduction(), 'text-success' => !$adjustment->isDeduction()])>{{ $adjustment->isDeduction() ? '−' : '+' }}{{ $adjustment->valueText() }}</b>
                     <span class="adjustment-row__menu">

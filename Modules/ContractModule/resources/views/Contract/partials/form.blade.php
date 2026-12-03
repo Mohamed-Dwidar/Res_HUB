@@ -6,16 +6,18 @@
     written to the member unless "Also save to member" (its empty fields only). The end, the duration and the value (before tax)
     follow the start + term while untouched (custom.js contractTermEnd()). Required (2026-11-25): every field except
     the tenant's email and title, the deposit and the notes (Contract::REQUIRED_FIELDS); commercial register / tax card: a company only.
+    $standalone ("Contract first", 2026-12-03): a draft without a reservation — the template select, the proposed reservation's inputs
+    (reservationmodule::Reservation.partials.form, mode contract_draft; $proposed = ContractService::reservationOf(), null on New) and
+    the contract's term following it (no start / end inputs; value / duration empty = derived); no "Also save to member"; the
+    editors only once the draft exists (Edit Draft).
 --}}
 @php
+    $standalone = !empty($standalone);
     $member = $reservation->member;
     $value = fn ($field) => $contract ? $contract->{$field} : ($draft[$field] ?? null);
     // the term choices in Arabic (12 شهرًا)
     $contractService = app(\Modules\ContractModule\app\Services\ContractService::class);
     $reservationMonths = $contractService::leaseMonths($reservation, $reservation->start_at, $reservation->realEnd());
-    // the saved term, else the subscription's: a year / a month
-    $termMonths = $value('term_months') ?: $reservationMonths;
-    $termOptions = collect(array_keys($terms))->push($termMonths)->filter()->unique()->sort()->mapWithKeys(fn ($months) => [$months => \Modules\ContractModule\app\Services\ContractService::term((int) $months)])->all();
     $date = fn ($field) => ($day = $value($field)) ? \Illuminate\Support\Carbon::parse($day)->format('Y-m-d') : null;
     $dateFormat = \Modules\ReservationModule\app\Models\Reservation::DATE_FORMAT;
     $kind = $contract ? $contract->kind : $draft['kind'];
@@ -28,11 +30,26 @@
     // a renewal annex (user 2026-11-25): the original contract's data + the renewal's period / amount, read only (ContractService::annexData())
     $locked = $kind === 'renewal';
     $ro = $locked ? ' readonly tabindex="-1"' : '';
-    $templateName = $contract ? ($contract->template?->name ?? $contract->template_name) : $draft['template']->name;
+    $templateName = $contract ? ($contract->template?->name ?? $contract->template_name) : ($draft['template']?->name ?? '');
 @endphp
-@unless ($contract)
+@unless ($contract || $standalone)
     <input type="hidden" name="reservation_id" value="{{ $reservation->id }}">
 @endunless
+
+@if ($standalone)
+    {{-- "Contract first": no reservation yet (Confirm makes it); the party is typed below (معلومات المستأجر) --}}
+    <div class="contract-draft-head">
+        <span class="badge badge-status-pending">Contract</span> <span class="badge badge-status-warning">Not confirmed</span>
+        <span class="text-slate-500">· a draft without a reservation: no payments, in no report; Confirm makes the reservation, then Issue.</span>
+    </div>
+    <div class="grid grid-cols-1 gap-5 mt-5 md:grid-cols-3">
+        {{-- the chain starts here (user 2026-12-03): Template -> Subscription Type -> Space -> Unit -> Plan (its units only) --}}
+        @include('layoutmodule::partials.field', ['name' => 'contract_template_id', 'label' => 'Contract Template', 'type' => 'select', 'searchable' => true, 'required' => true,
+            'options' => ['' => '- Select -'] + $templates, 'value' => $templateId ?? $contract?->contract_template_id,
+            'hint' => empty($templates) ? 'No contract template switched on yet (Settings › Contracts).' : 'Its units only: the subscription types, spaces and units below follow it.'])
+    </div>
+    @include('reservationmodule::Reservation.partials.form', ['reservation' => $proposed, 'mode' => 'contract_draft'])
+@else
 
 <div class="contract-draft-head">
     <span class="badge {{ $kind === 'renewal' ? 'badge-status-info' : 'badge-status-pending' }}">{{ $kind === 'renewal' ? 'Renewal annex' : 'Contract' }}</span>
@@ -46,6 +63,7 @@
         <span class="text-slate-500">reservation #{{ $reservation->id }}: {{ $reservation->start_at?->format($dateFormat) }} → {{ $reservation->realEnd()?->format($dateFormat) }}</span>
     </div>
 </div>
+@endif
 
 @if ($locked)
     {{-- a renewal annex (user 2026-11-25): only its period and amount are shown; the lessor, lessee and unit come from the original
@@ -81,19 +99,31 @@
     @include('layoutmodule::partials.field', ['name' => 'contract_date', 'label' => 'تاريخ التعاقد', 'required' => !$locked, 'type' => 'date', 'value' => $date('contract_date'), 'hint' => $locked ? 'فارغ = تاريخ الإصدار.' : 'الافتراضي: اليوم.'])
     @include('layoutmodule::partials.field', ['name' => 'party_type', 'label' => 'نوع التعاقد', 'type' => 'select', 'required' => true,
         'options' => ['individual' => 'فرد', 'company' => 'شركة'], 'value' => $value('party_type') ?? 'individual', 'attrs' => $locked ? 'disabled' : ''])
+    @if ($standalone)
+        {{-- the term = the proposed reservation's (user 2026-12-03): its start → its end, live from the Dates above (custom.js
+             contractStandaloneTerm()) --}}
+        <div class="md:col-span-2" data-contract-standalone-term>
+            <div class="{{ config('layoutmodule.form.label') }}">بداية / نهاية العقد</div>
+            <div class="pt-2"><bdo dir="ltr"><span data-contract-start-view>{{ $proposed?->start_at?->format($dateFormat) ?? '-' }}</span> → <span data-contract-end-view>{{ $proposed?->realEnd()?->format($dateFormat) ?? '-' }}</span></bdo></div>
+            <div class="{{ config('layoutmodule.form.hint') }}">من تاريخ البداية والنهاية أعلاه.</div>
+        </div>
+    @else
     @include('layoutmodule::partials.field', ['name' => 'starts_on', 'label' => 'بداية العقد', 'type' => 'date', 'required' => true, 'value' => $date('starts_on'),
         'attrs' => 'data-contract-term-start' . $ro])
-    @include('layoutmodule::partials.field', ['name' => 'term_months', 'label' => 'المدة', 'type' => 'select',
-        'options' => ($reservationMonths ? [] : ['' => 'مدة الحجز']) + $termOptions, 'value' => $termMonths, 'attrs' => ($locked ? 'disabled ' : '') . 'data-contract-term-months'])
+    {{-- no term choice (user 2026-12-03): the term = the plan's lease period (leaseMonths()); the end follows the start --}}
+    <input type="hidden" name="term_months" value="{{ $reservationMonths }}" data-contract-term-months>
     @include('layoutmodule::partials.field', ['name' => 'ends_on', 'label' => 'نهاية العقد', 'type' => 'date', 'required' => true, 'value' => $date('ends_on'),
         'attrs' => 'data-contract-term-end data-reservation-end="' . $reservation->realEnd()?->format('Y-m-d') . '" data-reservation-start="' . $reservation->start_at?->format('Y-m-d') . '" data-reservation-months="' . $reservationMonths . '"' . $ro,
-        'hint' => $locked ? null : 'تتبع البداية + المدة (يمكن تغييرها).'])
-    @include('layoutmodule::partials.field', ['name' => 'duration_text', 'label' => 'مدة العقد', 'required' => true, 'value' => $value('duration_text'),
-        'attrs' => 'dir="auto" maxlength="100" data-contract-duration data-reservation-duration="' . ($reservationMonths ? $contractService::term($reservationMonths) : '') . '"' . $ro, 'hint' => 'كما تُكتب في العقد، مثلاً: سنة ميلادية'])
-    @include('layoutmodule::partials.field', ['name' => 'contract_value', 'label' => 'قيمة العقد', 'required' => true, 'type' => 'number',
+        'hint' => $locked ? null : 'تتبع البداية ومدة الخطة (يمكن تغييرها).'])
+    @endif
+    {{-- "مدة العقد" = the plan's lease period in Arabic (ContractService::durationText(); the standalone draft: live, custom.js
+         contractDurationText()); "قيمة العقد" = the price before tax (the standalone draft: the Net Amount as typed) --}}
+    @include('layoutmodule::partials.field', ['name' => 'duration_text', 'label' => 'مدة العقد', 'required' => !$standalone, 'value' => $value('duration_text'),
+        'attrs' => 'dir="auto" maxlength="100" data-contract-duration data-reservation-duration="' . $contractService::durationText($reservation) . '"' . $ro, 'hint' => 'من مدة الخطة (يمكن تغييرها).'])
+    @include('layoutmodule::partials.field', ['name' => 'contract_value', 'label' => 'قيمة العقد', 'required' => !$standalone, 'type' => 'number',
         'value' => $contract ? $contract->term_amount : ($draft['term_amount'] ?? null),
         'attrs' => 'min="0" step="0.01" data-contract-value data-price="' . $contractService::netPrice($reservation) . '" data-reservation-months="' . $reservationMonths . '"' . $ro,
-        'hint' => 'الافتراضي: سعر الحجز عن المدة قبل الضريبة.'])
+        'hint' => $standalone ? 'صافي المبلغ أعلاه (قبل الضريبة).' : 'الافتراضي: سعر الحجز قبل الضريبة.'])
     @include('layoutmodule::partials.field', ['name' => 'currency', 'label' => 'العملة', 'required' => true, 'value' => $value('currency'), 'attrs' => 'dir="auto" maxlength="50"' . $ro])
     @include('layoutmodule::partials.field', ['name' => 'deposit_amount', 'label' => 'التأمين', 'type' => 'number', 'value' => $value('deposit_amount'),
         'attrs' => 'min="0" step="0.01"' . $ro, 'hint' => 'فارغ = بدون تأمين.'])
@@ -131,7 +161,7 @@
     @include('layoutmodule::partials.field', ['name' => 'tenant_mobile', 'label' => 'رقم الهاتف المحمول', 'required' => true, 'value' => $value('tenant_mobile'), 'attrs' => 'dir="ltr" maxlength="100"' . $ro])
     @include('layoutmodule::partials.field', ['name' => 'tenant_email', 'label' => 'البريد الإلكتروني', 'type' => 'email', 'value' => $value('tenant_email'), 'attrs' => 'dir="ltr" maxlength="255"' . $ro])
 </div>
-<div class="mt-4" dir="rtl" @if ($locked) hidden @endif>
+<div class="mt-4" dir="rtl" @if ($locked || $standalone) hidden @endif>
     @include('layoutmodule::partials.checkbox', ['name' => 'save_to_member', 'label' => 'حفظ أيضاً في بيانات العضو', 'checked' => false,
         'hint' => 'يملأ حقول العضو الفارغة فقط (الاسم القانوني، الممثل القانوني، الصفة، الرقم القومي، السجل، البطاقة الضريبية، البريد، النشاط)؛ لا يغيّر أي بيانات موجودة.'])
 </div>
@@ -149,7 +179,7 @@
 
 @endif
 
-@unless ($locked)
+@unless ($locked || ($standalone && !$contract))
 {{-- this contract's wording (owner + employees): the template's text with its {placeholders}, edited here for this contract only
      (TinyMCE: custom.js contractEditors(), the preview with this contract's values; no chips here: user 2026-11-01;
      ContractService::setText() keeps the template's own text linked) --}}

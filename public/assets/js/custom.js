@@ -758,6 +758,12 @@ function placeItems(select) {
         var field = formField(form, name);
         return field ? field.value : "";
     };
+    // data-place-key="field other": the tree key = those fields' values joined by "-" (the standalone draft contract, 2026-12-03:
+    // types of the template, spaces of "template-type", units of "template-type-space"); else the reservation form's keys
+    if (select.dataset.placeKey) {
+        var key = select.dataset.placeKey.split(" ").filter(Boolean).map(value).join("-");
+        return (tree[select.dataset.place] || {})[key] || [];
+    }
     if (select.dataset.place === "spaces") return (tree.spaces || {})[value("subscription_type_id")] || [];
     if (select.dataset.place === "units") return (tree.units || {})[value("subscription_type_id") + "-" + value("space_id")] || [];
     return (tree.plans || {})[value("unit_id")] || [];
@@ -1282,7 +1288,8 @@ function reservationAvailability(form) {
 // the first empty list of the chain (space, unit, plan) with only one option selects it on load (a new reservation: e.g. the
 // Schedule page fixed the type and it has one space); its change loads the next list, which selects its only option too
 function reservationAutoSingle(form) {
-    var names = ["space_id", "unit_id", "plan_id"];
+    // subscription_type_id: a data-place list only on the standalone draft contract (the first after the template)
+    var names = ["subscription_type_id", "space_id", "unit_id", "plan_id"];
     for (var i = 0; i < names.length; i++) {
         var select = form.querySelector('select[name="' + names[i] + '"][data-auto-single]');
         if (!select || select.disabled) continue;
@@ -2730,6 +2737,61 @@ document.addEventListener("input", function (e) {
     if (e.target.matches && e.target.matches("[data-contract-duration], [data-contract-value]")) e.target.dataset.touched = "1";
 });
 
+// the standalone draft contract (user 2026-12-03): بداية / نهاية العقد = the reservation's Start / End Date, "مدة العقد" = the plan's lease
+// period in Arabic (ContractService::durationText()), "قيمة العقد" = the Net Amount (before tax) — while not typed in; after every change
+// of the reservation fields (a tick later: reservationCalculate() has set the net)
+function contractDurationText(form) {
+    var plan = formField(form, "plan_id");
+    var option = plan && plan.selectedOptions[0];
+    var lease = option ? option.dataset.leasePeriod : "";
+    var startEl = formField(form, "start_at");
+    var endEl = formField(form, "end_at");
+    if (!lease || !startEl || !endEl || !/^\d{4}-\d{2}-\d{2}$/.test(startEl.value) || !/^\d{4}-\d{2}-\d{2}$/.test(endEl.value)) return "";
+    var days = Math.round((Date.parse(endEl.value) - Date.parse(startEl.value)) / 86400000) + 1;
+    if (days < 1) return "";
+    var words = function (count, w) {
+        return count === 1 ? w[0] : count === 2 ? w[1] : count <= 10 ? count + " " + w[2] : count + " " + w[3];
+    };
+    if (lease === "month" || lease === "year") {
+        var months = lease === "year" ? Math.max(1, Math.round(days / 365)) * 12 : Math.max(1, Math.round(days / 30.4));
+        var years = months % 12 === 0 ? months / 12 : 0;
+        return years === 1 ? "سنة ميلادية" : years === 2 ? "سنتان ميلاديتان" : years ? years + (years <= 10 ? " سنوات ميلادية" : " سنة ميلادية")
+            : words(months, ["شهر", "شهران", "أشهر", "شهرًا"]);
+    }
+    if (lease === "day") return words(days, ["يوم", "يومان", "أيام", "يومًا"]);
+    var time = function (name) {
+        var field = formField(form, name);
+        return field && /^\d{2}:\d{2}/.test(field.value) ? field.value.slice(0, 5) : "00:00";
+    };
+    var hours = (Date.parse(endEl.value + "T" + time("end_time") + "Z") - Date.parse(startEl.value + "T" + time("start_time") + "Z")) / 3600000;
+    var count = Math.max(1, Math.round(hours / (lease === "week" ? 168 : 1)));
+    return lease === "week" ? words(count, ["أسبوع", "أسبوعان", "أسابيع", "أسبوعًا"]) : words(count, ["ساعة", "ساعتان", "ساعات", "ساعة"]);
+}
+
+function contractStandaloneTerm(form) {
+    if (!form.querySelector("[data-contract-standalone-term]")) return;
+    var shown = function (name) {
+        var field = formField(form, name);
+        return field && /^\d{4}-\d{2}-\d{2}$/.test(field.value) ? field.value.split("-").reverse().join("-") : "-";
+    };
+    form.querySelector("[data-contract-start-view]").textContent = shown("start_at");
+    form.querySelector("[data-contract-end-view]").textContent = shown("end_at");
+    var duration = form.querySelector("[data-contract-duration]");
+    var text = contractDurationText(form);
+    if (duration && !duration.dataset.touched && text) duration.value = text;
+    var value = form.querySelector("[data-contract-value]");
+    var net = form.querySelector("[data-net]");
+    if (value && !value.dataset.touched && net && net.value !== "") value.value = (Math.round((Number(net.value) || 0) * 100) / 100).toFixed(2);
+}
+
+["input", "change"].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+        var form = e.target.form;
+        if (!form || !form.matches("[data-contract-form]") || e.target.matches("[data-contract-duration], [data-contract-value]")) return;
+        setTimeout(function () { contractStandaloneTerm(form); }, 0);
+    });
+});
+
 // ------------------------------------------------------------------
 // HR (HrModule, docs/hr-plan.md H1): the Staff list notice "Documents: 2 expired · 1 expire soon · 4 missing" — a click picks
 // that value in the list's Documents filter (the list reloads by its own change handler)
@@ -3271,3 +3333,105 @@ function perfDraw(root) {
         return tick ? Number(v).toLocaleString("en-US", { notation: "compact" }) : dashMoney(v);
     }, { beginAtZero: true });
 }
+
+/* ===== Note tips (2026-12-03): <x-note-tip> buttons ([data-note]) anywhere, also rows drawn later (delegated). One floating
+   box on <body>, position fixed next to the (i) (flips / clamps inside the window), so table wrappers never clip it.
+   Computer: hover / focus shows, leaving hides (the box itself keeps it open, to scroll a long note). Phone: tap toggles,
+   a tap elsewhere / Esc / scroll of the page closes. Text set with textContent (escaped), line breaks kept by CSS. ===== */
+(function () {
+    var pop = null, owner = null, hideTimer = null, pinned = false;
+
+    function box() {
+        if (pop) return pop;
+        pop = document.createElement("div");
+        pop.className = "note-pop";
+        pop.setAttribute("role", "tooltip");
+        pop.hidden = true;
+        pop.addEventListener("mouseenter", function () { clearTimeout(hideTimer); });
+        pop.addEventListener("mouseleave", function () { if (!pinned) hideSoon(); });
+        document.body.appendChild(pop);
+        return pop;
+    }
+
+    function place(button) {
+        var r = button.getBoundingClientRect(), gap = 6, margin = 8;
+        var w = pop.offsetWidth, h = pop.offsetHeight;
+        var left = r.right + gap, top = r.top + r.height / 2 - h / 2;
+        if (left + w > window.innerWidth - margin) {
+            // no room on the right: below the icon, else above it
+            left = Math.min(Math.max(margin, r.left + r.width / 2 - w / 2), window.innerWidth - w - margin);
+            top = r.bottom + gap;
+            if (top + h > window.innerHeight - margin) top = r.top - gap - h;
+        }
+        top = Math.min(Math.max(margin, top), window.innerHeight - h - margin);
+        pop.style.left = Math.round(left) + "px";
+        pop.style.top = Math.round(top) + "px";
+    }
+
+    function show(button, pin) {
+        clearTimeout(hideTimer);
+        box();
+        pop.textContent = "";
+        var label = button.getAttribute("data-note-label");
+        if (label) {
+            var head = document.createElement("span");
+            head.className = "note-pop__label";
+            head.textContent = label;
+            pop.appendChild(head);
+        }
+        pop.appendChild(document.createTextNode(button.getAttribute("data-note") || ""));
+        pop.scrollTop = 0;
+        pop.hidden = false;
+        owner = button;
+        pinned = !!pin;
+        place(button);
+    }
+
+    function hide() {
+        clearTimeout(hideTimer);
+        if (pop) pop.hidden = true;
+        owner = null;
+        pinned = false;
+    }
+
+    function hideSoon() {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hide, 150);
+    }
+
+    var hoverable = window.matchMedia && window.matchMedia("(hover: hover)").matches;
+
+    document.addEventListener("mouseover", function (e) {
+        if (!hoverable || pinned) return;
+        var button = e.target.closest && e.target.closest(".note-tip[data-note]");
+        if (button && button !== owner) show(button, false);
+        else if (button) clearTimeout(hideTimer);
+    });
+    document.addEventListener("mouseout", function (e) {
+        if (!hoverable || pinned || !owner) return;
+        var button = e.target.closest && e.target.closest(".note-tip[data-note]");
+        if (button === owner && !(e.relatedTarget && (owner.contains(e.relatedTarget) || (pop && pop.contains(e.relatedTarget))))) hideSoon();
+    });
+    document.addEventListener("focusin", function (e) {
+        var button = e.target.closest && e.target.closest(".note-tip[data-note]");
+        if (button && button !== owner) show(button, false);
+    });
+    document.addEventListener("focusout", function (e) {
+        if (owner && e.target === owner && !pinned) hideSoon();
+    });
+    // a click / tap: toggles a pinned box (phones; a click on a computer pins it too); never opens the row (data-modal / report rows)
+    document.addEventListener("click", function (e) {
+        var button = e.target.closest && e.target.closest(".note-tip[data-note]");
+        if (button) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (owner === button && pinned) hide();
+            else show(button, true);
+            return;
+        }
+        if (pop && !pop.hidden && !pop.contains(e.target)) hide();
+    }, true);
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && pop && !pop.hidden) hide(); });
+    window.addEventListener("scroll", function (e) { if (pop && !pop.hidden && !pop.contains(e.target)) hide(); }, true);
+    window.addEventListener("resize", hide);
+})();

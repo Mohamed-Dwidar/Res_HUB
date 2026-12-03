@@ -39,6 +39,12 @@ $contractRoutes = function ($controller) {
     Route::post('{id}/signed', [$controller, 'signed'])->name('signed.store')->can('contracts.upload_signed');
     Route::get('{id}/signed/file', [$controller, 'signedFile'])->name('signed.file')->can('contracts.view');
     Route::delete('{id}', [$controller, 'destroy'])->name('destroy')->can('contracts.delete_own_draft');
+    // "Contract first" (2026-12-03): a standalone draft (create without reservation_id) → Confirm = the reservation (+ reservations.create,
+    // checked in the controller; {contract}: the reservation form's rules read route('id') as an edit) | Cancel draft (a reason)
+    Route::get('{contract}/confirm', [$controller, 'confirmForm'])->name('confirm')->can('contracts.draft');
+    Route::post('{contract}/confirm', [$controller, 'confirm'])->name('confirm.store')->can('contracts.draft');
+    Route::get('{id}/cancel-draft', [$controller, 'cancelDraftForm'])->name('cancel-draft')->can('contracts.draft');
+    Route::post('{id}/cancel-draft', [$controller, 'cancelDraft'])->name('cancel-draft.store')->can('contracts.draft');
 };
 
 Route::prefix('account/contracts')->name('account.contracts.')->middleware(['auth', 'user.active:' . Account::class])

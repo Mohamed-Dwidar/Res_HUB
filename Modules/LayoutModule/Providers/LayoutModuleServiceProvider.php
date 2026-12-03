@@ -130,6 +130,9 @@ class LayoutModuleServiceProvider extends ServiceProvider
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
 
         Blade::componentNamespace(config('modules.namespace').'\\' . $this->name . '\\View\\Components', $this->nameLower);
+
+        // shared anonymous components without a prefix: <x-note-tip> (2026-12-03) = resources/views/components/*.blade.php
+        Blade::anonymousComponentPath($sourcePath . '/components');
     }
 
     /**

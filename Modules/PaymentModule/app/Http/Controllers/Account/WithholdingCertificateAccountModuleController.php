@@ -62,7 +62,8 @@ class WithholdingCertificateAccountModuleController extends Controller
         return DataTables::eloquent($query)
             ->filter(fn ($query) => $query->filter(['search' => trim((string) ($filters['search'] ?? ''))] + Arr::only($filters, ['match', 'date_from', 'date_to'])))
             ->setRowId(fn ($certificate) => 'row-' . $certificate->id)
-            ->addColumn('number_html', fn ($certificate) => '<a href="' . route('account.withholding-certificates.show', $certificate->id) . '" data-modal class="font-medium">' . e($certificate->certificate_no) . '</a>')
+            ->addColumn('number_html', fn ($certificate) => '<a href="' . route('account.withholding-certificates.show', $certificate->id) . '" data-modal class="font-medium">' . e($certificate->certificate_no) . '</a>'
+                . view('layoutmodule::partials.note-tip', ['note' => $certificate->notes])->render())
             ->editColumn('issued_at', fn ($certificate) => $certificate->issued_at?->format(Reservation::DATE_FORMAT))
             ->addColumn('payer', fn ($certificate) => e($certificate->payer_name) . ($certificate->payer_tax_id ? '<div class="text-xs text-slate-500">' . e($certificate->payer_tax_id) . '</div>' : ''))
             ->editColumn('amount', fn ($certificate) => number_format($certificate->amount, 2))

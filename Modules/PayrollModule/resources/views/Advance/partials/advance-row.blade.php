@@ -9,7 +9,7 @@
 <div @class(['advance-row', 'advance-row--closed' => $advance->status !== 'open'])>
     <div class="advance-row__main">
         <div class="advance-row__title">
-            <b>Advance #{{ $advance->advance_no }}</b>
+            <b>Advance #{{ $advance->advance_no }}</b><x-note-tip :text="trim($advance->reason . ($advance->cancel_reason ? PHP_EOL . PHP_EOL . 'Cancelled: ' . $advance->cancel_reason : ''))" />
             <span class="text-slate-500">{{ $advance->given_on->format('d-m-Y') }}</span>
         </div>
         <div class="advance-row__cell"><span>Amount</span><b>{{ $money($advance->amount) }}</b></div>

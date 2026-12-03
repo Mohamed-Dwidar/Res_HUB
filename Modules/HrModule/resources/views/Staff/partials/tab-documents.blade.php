@@ -40,10 +40,7 @@
                 @foreach ($documents as $document)
                     <tr>
                         <td>
-                            <div class="font-medium">{{ $document->label }}</div>
-                            @if ($document->notes)
-                                <div class="text-xs text-slate-500">{{ $document->notes }}</div>
-                            @endif
+                            <div class="font-medium">{{ $document->label }}<x-note-tip :text="$document->notes" /></div>
                         </td>
                         <td>{{ $document->number ?: '-' }}</td>
                         <td class="whitespace-nowrap">{{ $document->issue_date?->format('d-m-Y') ?? '-' }}</td>

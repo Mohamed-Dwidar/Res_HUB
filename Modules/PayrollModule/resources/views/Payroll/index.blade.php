@@ -99,7 +99,7 @@
                     @foreach ($lines as $line)
                         <tr @class(['row-muted' => !empty($line->snapshot['no_salary'])])>
                             <td>
-                                <a href="{{ route($area . '.payroll.runs.line', [$run->id, $line->id]) }}" data-modal class="font-medium">{{ $line->name }}</a>
+                                <a href="{{ route($area . '.payroll.runs.line', [$run->id, $line->id]) }}" data-modal class="font-medium">{{ $line->name }}</a><x-note-tip :text="$line->notes" />
                                 @if ($line->warnings) <i data-lucide="alert-triangle" class="inline h-4 w-4 text-warning" title="{{ implode(' · ', $line->warnings) }}"></i> @endif
                                 <div class="text-xs text-slate-500">#{{ $line->snapshot['employee_no'] ?? '-' }} · {{ $line->snapshot['position'] ?? 'No job title' }}</div>
                             </td>

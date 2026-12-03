@@ -106,9 +106,7 @@
                                 : trim(($payment->type === 'refund' && $payment->reason ? 'Reason: ' . $payment->reason . ($payment->notes ? ' — ' : '') : '') . (string) $payment->notes))
                             <td class="whitespace-nowrap">
                                 <span class="badge {{ $payment->type_badge_class }}">{{ $payment->type_label }}</span>
-                                @if ($tip !== '')
-                                    <span class="info-tip info-tip--left" tabindex="0" data-tip="{{ $tip }}" aria-label="{{ $tip }}"><i data-lucide="info"></i></span>
-                                @endif
+                                <x-note-tip :text="$tip" />
                                 {{-- under the type badge (user 2026-11-12) --}}
                                 {{-- + its number, opening the Cash Out when this login may see it --}}
                                 @if ($settledBy)
