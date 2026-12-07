@@ -1833,6 +1833,7 @@ function initForms(root) {
             // a contract template: the rich-text editors, the units by space
             contractEditors(form);
             contractUnits(form);
+            contractLive(form);
         }
     });
 }
@@ -2538,8 +2539,11 @@ document.addEventListener("click", function (e) {
 // shows the text with the account's newest subscription ([data-contract-sample] {ar: {...}, en: {...}}; values escaped, an
 // unknown {name} marked); the owner writes every text (no ready-made wording); the units: a space's checkbox ticks / unticks all its units, counts, the units of other templates
 // ([data-contract-taken] {unit id: name}) marked (one template per unit: the save refuses them).
-var CONTRACT_ELEMENTS = "p[style|dir],br,strong/b,em/i,u,ol[style|dir],ul[style|dir],li[style|dir],h2[style|dir],h3[style|dir],h4[style|dir],"
-    + "table[style|dir],thead,tbody,tr,td[style|dir|colspan|rowspan],th[style|dir|colspan|rowspan],span[style|dir]";
+// 2026-12-03 (owner-defined layout): + h1, div, class (the server keeps only ContractLayout::CLASSES), img (only our uploads), the
+// page break (<!-- pagebreak -->, pagebreak plugin)
+var CONTRACT_ELEMENTS = "p[style|dir|class],br,strong/b,em/i,u,ol[style|dir],ul[style|dir],li[style|dir],h1[style|dir|class],h2[style|dir|class],h3[style|dir|class],h4[style|dir|class],"
+    + "div[style|dir|class],table[style|dir|class],thead,tbody,tr[class],td[style|dir|class|colspan|rowspan],th[style|dir|class|colspan|rowspan],span[style|dir|class],"
+    + "img[src|alt|width|height|class]";
 
 function contractJson(form, attribute) {
     var el = form.querySelector("[" + attribute + "]");
@@ -2553,9 +2557,18 @@ function contractJson(form, attribute) {
 function contractEditors(form) {
     if (!window.tinymce) return;
     var config = form.querySelector("[data-contract-editor-base]");
+    // the template page only: "Insert variable" / "Insert block" menus + image upload ([data-contract-menus], data-contract-image-url)
+    var menus = form.querySelector("[data-contract-menus]") ? contractJson(form, "data-contract-menus") : null;
+    var imageUrl = config && config.getAttribute("data-contract-image-url");
+    var token = document.querySelector('meta[name="csrf-token"]');
     form.querySelectorAll("textarea[data-contract-editor]").forEach(function (textarea) {
         if (window.tinymce.get(textarea.id)) return;
         var rtl = textarea.getAttribute("dir") === "rtl";
+        var lang = textarea.getAttribute("data-contract-editor") === "en" ? "en" : "ar";
+        var small = textarea.hasAttribute("data-contract-editor-small");
+        // the contract draft page (2026-12-04): {placeholders} shown as locked chips with this contract's values (contractChips())
+        var live = textarea.hasAttribute("data-contract-live-editor");
+        var blocks = menus ? ((menus.blocks || {})[lang] || {}) : {};
         window.tinymce.init({
             selector: "#" + textarea.id,
             base_url: config ? config.getAttribute("data-contract-editor-base") : undefined,
@@ -2564,21 +2577,41 @@ function contractEditors(form) {
             skin: "lightgray",
             menubar: false,
             branding: false,
-            height: 420,
-            plugins: "advlist lists table directionality paste code searchreplace visualblocks fullscreen wordcount",
-            toolbar: "undo redo | formatselect | bold italic underline | alignright aligncenter alignleft alignjustify | bullist numlist | table | rtl ltr | removeformat | searchreplace visualblocks code fullscreen",
-            block_formats: "Paragraph=p;Clause title=h3;Heading=h2;Small heading=h4",
+            height: small ? 140 : 480,
+            plugins: "advlist lists table directionality paste code searchreplace visualblocks fullscreen wordcount pagebreak" + (imageUrl ? " image" : ""),
+            toolbar: (menus ? "contractvariable " + (Object.keys(blocks).length ? "contractblock " : "") + "| " : "")
+                + "undo redo | formatselect | bold italic underline | alignright aligncenter alignleft alignjustify | bullist numlist | table"
+                + (small ? "" : " pagebreak") + (imageUrl ? " image" : "") + " | rtl ltr | removeformat | searchreplace visualblocks code fullscreen",
+            block_formats: "Paragraph=p;Title=h1;Clause title=h3;Heading=h2;Small heading=h4",
             directionality: rtl ? "rtl" : "ltr",
             forced_root_block: "p",
             entity_encoding: "raw",
-            valid_elements: CONTRACT_ELEMENTS,
+            valid_elements: live ? CONTRACT_ELEMENTS.replace("span[style|dir|class]", "span[style|dir|class|data-var|contenteditable]") : CONTRACT_ELEMENTS,
             valid_styles: { "*": "text-align,direction" },
             // underline as <u> (the default is a span with text-decoration, a style the server removes)
             formats: { underline: { inline: "u", exact: true } },
-            // pasted <div> blocks become paragraphs (a div is not kept: its lines would run together; the server does the same)
+            // pasted <div> blocks without a contract class become paragraphs (the server does the same)
             paste_preprocess: function (plugin, args) {
+                if (/class="contract-/.test(args.content)) return;
                 args.content = args.content.replace(/<div\b[^>]*>/gi, "<p>").replace(/<\/div\s*>/gi, "</p>");
             },
+            pagebreak_separator: "<!-- pagebreak -->",
+            pagebreak_split_block: true,
+            // images: uploaded to our server, kept as "uploads/contract-images/…" (relative to the site, document_base_url)
+            document_base_url: config ? config.getAttribute("data-contract-editor-root") : undefined,
+            relative_urls: true,
+            image_dimensions: true,
+            image_description: true,
+            automatic_uploads: true,
+            images_upload_handler: imageUrl ? function (blobInfo, success, failure) {
+                var data = new FormData();
+                data.append("file", blobInfo.blob(), blobInfo.filename());
+                fetch(imageUrl, { method: "POST", body: data, credentials: "same-origin",
+                    headers: { "X-CSRF-TOKEN": token ? token.getAttribute("content") : "", Accept: "application/json" } })
+                    .then(function (response) { return response.json().then(function (json) { return { ok: response.ok, json: json }; }); })
+                    .then(function (answer) { answer.ok && answer.json.location ? success(answer.json.location) : failure((answer.json && answer.json.message) || "Upload failed"); })
+                    .catch(function () { failure("Upload failed"); });
+            } : undefined,
             table_advtab: false,
             table_cell_advtab: false,
             table_row_advtab: false,
@@ -2586,11 +2619,50 @@ function contractEditors(form) {
             table_default_attributes: {},
             table_default_styles: {},
             content_css: config ? config.getAttribute("data-contract-editor-css") : undefined,
-            body_class: "contract-body" + (rtl ? " contract-body--rtl" : ""),
+            // the editor looks like the PDF page (pdf.css contract-pdf; the blocks carry their own classes)
+            body_class: "contract-pdf" + (rtl ? " contract-pdf--rtl" : ""),
             setup: function (editor) {
+                if (menus) {
+                    editor.addButton("contractvariable", {
+                        type: "menubutton",
+                        text: rtl ? "إدراج متغير" : "Insert variable",
+                        menu: Object.keys(menus.placeholders || {}).map(function (group) {
+                            return {
+                                text: group,
+                                menu: Object.keys(menus.placeholders[group]).map(function (name) {
+                                    return { text: "{" + name + "} · " + menus.placeholders[group][name], onclick: function () {
+                                        // never inside a chip: after it
+                                        var chip = editor.dom.getParent(editor.selection.getNode(), "span[data-var]");
+                                        if (chip) {
+                                            editor.selection.select(chip);
+                                            editor.selection.collapse(false);
+                                        }
+                                        editor.insertContent("{" + name + "}");
+                                    } };
+                                }),
+                            };
+                        }),
+                    });
+                    editor.addButton("contractblock", {
+                        type: "menubutton",
+                        text: rtl ? "إدراج قالب جاهز" : "Insert block",
+                        menu: Object.keys(blocks).filter(function (key) { return !small || ["page_break", "clauses", "signatures", "annex_signatures"].indexOf(key) < 0; }).map(function (key) {
+                            return { text: blocks[key][0], onclick: function () { editor.insertContent(blocks[key][1]); } };
+                        }),
+                    });
+                }
                 editor.on("focus", function () {
                     form.dataset.contractLast = textarea.id;
                 });
+                if (live) {
+                    // shown: chips with values; saved (textarea, getContent): {placeholders} again
+                    editor.on("BeforeSetContent", function (e) {
+                        if (e.content) e.content = contractChips(form, lang, e.content);
+                    });
+                    editor.on("GetContent", function (e) {
+                        if (e.content) e.content = contractUnchip(e.content);
+                    });
+                }
                 editor.on("change keyup undo redo SetContent", function () {
                     editor.save();
                     contractPreview(form, textarea.name);
@@ -2598,6 +2670,159 @@ function contractEditors(form) {
             },
         });
     });
+}
+
+// Preview PDF (the template page, 2026-12-03): the form's current texts / logo settings (not saved) POSTed to a new tab, filled
+// with the chosen contract's values or the sample ([data-contract-preview-pdf] = the route)
+document.addEventListener("click", function (e) {
+    var button = e.target.closest && e.target.closest("[data-contract-preview-pdf-lang]");
+    if (!button) return;
+    var box = button.closest("[data-contract-preview-pdf]");
+    var form = button.form || button.closest("form");
+    if (!box || !form) return;
+    if (window.tinymce) window.tinymce.triggerSave();
+    var post = document.createElement("form");
+    post.method = "POST";
+    post.action = box.getAttribute("data-contract-preview-pdf");
+    post.target = "_blank";
+    post.hidden = true;
+    var add = function (name, value) {
+        var input = document.createElement("input");
+        input.type = "hidden";
+        input.name = name;
+        input.value = value == null ? "" : value;
+        post.appendChild(input);
+    };
+    var token = form.querySelector('input[name="_token"]');
+    add("_token", token ? token.value : "");
+    add("template_id", box.getAttribute("data-template-id") || "");
+    add("lang", button.getAttribute("data-contract-preview-pdf-lang"));
+    var contract = form.querySelector('[name="preview_contract_id"]');
+    add("contract_id", contract ? contract.value : "");
+    ["title_ar", "title_en", "body_ar", "body_en", "header_ar", "header_en", "footer_ar", "footer_en", "logo_mode", "logo_position", "logo_pages"].forEach(function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        if (field) add(name, field.value);
+    });
+    document.body.appendChild(post);
+    post.submit();
+    post.remove();
+});
+
+// Contract draft page: the text's {placeholders} as locked chips holding this contract's values ([data-contract-sample] {ar, en},
+// kept up to date by contractLive()); an empty value / unknown name = the {name} in grey
+function contractChips(form, lang, html) {
+    var values = contractJson(form, "data-contract-sample")[lang] || {};
+    return html.replace(/\{(\w+)\}/g, function (match, name) {
+        var known = Object.prototype.hasOwnProperty.call(values, name);
+        var value = known ? String(values[name] == null ? "" : values[name]) : "";
+        var state = !known ? " contract-var--unknown" : (value.trim() === "" ? " contract-var--empty" : "");
+        return '<span class="contract-var' + state + '" contenteditable="false" data-var="' + name + '">' + (state ? match : contractEscape(value)) + "</span>";
+    });
+}
+
+// a chip = its first text (the value) → {name}; anything else inside (e.g. typed into it) is kept after it
+function contractUnchip(html) {
+    if (html.indexOf("data-var") < 0) return html;
+    var box = document.createElement("template");
+    box.innerHTML = html;
+    var chip;
+    while ((chip = box.content.querySelector("span[data-var]"))) {
+        var piece = document.createDocumentFragment();
+        piece.appendChild(document.createTextNode("{" + chip.getAttribute("data-var") + "}"));
+        Array.prototype.slice.call(chip.childNodes, chip.firstChild && chip.firstChild.nodeType === 3 ? 1 : 0).forEach(function (node) {
+            piece.appendChild(node);
+        });
+        chip.parentNode.replaceChild(piece, chip);
+    }
+    return box.innerHTML;
+}
+
+// the chips of the open editors take the new values (no new undo step, the cursor stays)
+function contractChipsRefresh(form) {
+    if (!window.tinymce) return;
+    var values = contractJson(form, "data-contract-sample");
+    form.querySelectorAll("textarea[data-contract-live-editor]").forEach(function (textarea) {
+        var editor = window.tinymce.get(textarea.id);
+        if (!editor || !editor.initialized) return;
+        var own = values[textarea.getAttribute("data-contract-editor")] || {};
+        editor.dom.select("span[data-var]").forEach(function (span) {
+            var name = span.getAttribute("data-var");
+            var known = Object.prototype.hasOwnProperty.call(own, name);
+            var value = known ? String(own[name] == null ? "" : own[name]) : "";
+            var empty = !known || value.trim() === "";
+            span.textContent = empty ? "{" + name + "}" : value;
+            span.className = "contract-var" + (!known ? " contract-var--unknown" : (empty ? " contract-var--empty" : ""));
+        });
+    });
+}
+
+// Contract draft page ([data-contract-live] = {area}.contracts.values): every change of a field (debounced) sends the page's inputs
+// (not saved) → ContractService::liveValues() → the chips' values; the standalone New page: a template picked = its text loaded
+// into the editors (unless the text was already changed there); {error} = shown above the editors, the values kept
+function contractLive(form) {
+    var config = form.querySelector("[data-contract-live]");
+    if (!config || form.dataset.contractLiveOn) return;
+    form.dataset.contractLiveOn = "1";
+    var url = config.getAttribute("data-contract-live");
+    var errorBox = form.querySelector("[data-contract-live-error]");
+    var token = document.querySelector('meta[name="csrf-token"]');
+    var loaded = {};
+    var timer = null;
+    var seq = 0;
+    var send = function (withTexts) {
+        var data = new FormData(form);
+        ["_method", "body_ar", "body_en"].forEach(function (name) { data.delete(name); });
+        if (config.getAttribute("data-contract-id")) data.set("contract_id", config.getAttribute("data-contract-id"));
+        if (withTexts) data.set("with_texts", "1");
+        var mine = ++seq;
+        fetch(url, { method: "POST", body: data, credentials: "same-origin",
+            headers: { Accept: "application/json", "X-CSRF-TOKEN": token ? token.getAttribute("content") : "" } })
+            .then(function (response) { return response.json(); })
+            .then(function (json) {
+                if (mine !== seq) return;
+                if (errorBox) {
+                    errorBox.textContent = json.error || "";
+                    errorBox.hidden = !json.error;
+                }
+                if (!json.values) return;
+                var sample = form.querySelector("[data-contract-sample]");
+                if (sample) sample.textContent = JSON.stringify(json.values);
+                if (json.texts) delete form.dataset.contractNeedTexts;
+                if (json.texts && window.tinymce) {
+                    form.querySelectorAll("textarea[data-contract-live-editor]").forEach(function (textarea) {
+                        var lang = textarea.getAttribute("data-contract-editor");
+                        var editor = window.tinymce.get(textarea.id);
+                        if (!editor) return;
+                        // replaced only while the text is empty or still the template's loaded before
+                        var now = editor.getContent();
+                        if (now.trim() !== "" && now !== loaded[lang]) return;
+                        editor.setContent(json.texts[lang] || "");
+                        loaded[lang] = editor.getContent();
+                        editor.save();
+                    });
+                }
+                contractChipsRefresh(form);
+            })
+            .catch(function () {});
+    };
+    var schedule = function (e) {
+        var target = e.target;
+        if (!target || !target.name || target.matches("textarea[data-contract-editor]")) return;
+        var withTexts = target.name === "contract_template_id";
+        if (withTexts) {
+            var name = form.querySelector("[data-contract-template-name]");
+            if (name && target.selectedIndex >= 0) name.textContent = target.value ? target.options[target.selectedIndex].text : "";
+        }
+        clearTimeout(timer);
+        timer = setTimeout(function () { send(withTexts || form.dataset.contractNeedTexts === "1"); }, withTexts ? 50 : 450);
+        if (withTexts) form.dataset.contractNeedTexts = "1";
+    };
+    form.addEventListener("input", schedule);
+    form.addEventListener("change", schedule);
+    // the New page of a standalone draft: no text yet → loaded once a template + place are chosen
+    var template = form.querySelector('[name="contract_template_id"]');
+    var empty = !form.querySelector("textarea[data-contract-live-editor]") || !form.querySelector("textarea[data-contract-live-editor]").value.trim();
+    if (template && empty) form.dataset.contractNeedTexts = "1";
 }
 
 function contractEscape(text) {

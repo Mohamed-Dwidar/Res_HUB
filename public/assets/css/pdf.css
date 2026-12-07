@@ -79,6 +79,8 @@ table { width: 100%; border-collapse: collapse; }
 .contract-pdf { font-size: 11pt; color: #212121; }
 .contract-pdf--rtl { direction: rtl; }
 .contract-logo { text-align: left; }
+.contract-logo--center { text-align: center; }
+.contract-logo--right { text-align: right; }
 .contract-logo__image { height: 62px; }
 .contract-foot { font-size: 8pt; color: #64748b; text-align: center; }
 .contract-title { font-size: 19pt; font-weight: bold; text-align: center; color: #212121; margin: 0 0 14px 0; }
@@ -120,3 +122,21 @@ table { width: 100%; border-collapse: collapse; }
 .invoice-ar .statement-table th, .invoice-ar .statement-table td, .invoice-ar .statement-summary-table th { text-align: right; }
 .invoice-ar .statement-table th.num, .invoice-ar .statement-table td.num, .invoice-ar .statement-summary-table td { text-align: left; }
 .invoice-ar .statement-footer-right { text-align: left; }
+
+/* Contract draft page editor only (the editor's content_css; never in a PDF: saved as {placeholders}, 2026-12-04):
+   a placeholder = a locked chip with this contract's value */
+.contract-var {
+    background-color: #eaf2ff;
+    border-bottom: 1px dashed #4a7bd0;
+    padding: 0 2px;
+    cursor: default;
+}
+.contract-var--empty,
+.contract-var--unknown {
+    color: #9aa3ad;
+    background-color: #f3f4f6;
+    font-style: italic;
+}
+.contract-var--unknown {
+    color: #c2410c;
+}
