@@ -3252,6 +3252,24 @@ td.renewal-row__action > .wa-btn {
 .contract-editor {
     margin-bottom: 1.25rem;
 }
+/* owner-defined layout (2026-12-03): a logo shown in the forms, the Preview PDF row */
+.contract-logo-preview {
+    display: block;
+    max-width: 12rem;
+    max-height: 4rem;
+    margin-top: 0.25rem;
+}
+.contract-preview-pdf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+}
+.contract-preview-pdf__buttons {
+    display: flex;
+    gap: 0.5rem;
+    padding-bottom: 1.4rem;
+}
 .contract-editor__preview-toggle {
     display: inline-flex;
     align-items: center;
@@ -4413,6 +4431,19 @@ a.dash-card:hover { box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1); }
     margin-bottom: 1rem;
     margin-right: auto;
 }
+/* owner-defined layout (2026-12-03): the template's logo position, a page break */
+.contract-document__logo--center {
+    margin-left: auto;
+}
+.contract-document__logo--right {
+    margin-left: auto;
+    margin-right: 0;
+}
+.contract-document__page-break {
+    margin: 1.5rem 0;
+    border: 0;
+    border-top: 1px dashed rgb(148 163 184);
+}
 .contract-document .contract-title {
     margin: 0 0 1rem;
     font-size: 1.5rem;
@@ -4536,6 +4567,11 @@ a.dash-card:hover { box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1); }
     background: none;
     border: 0;
     cursor: help;
+}
+/* the (i) before its text (Schedule timeline blocks / chips, 2026-12-07) */
+.note-tip--lead {
+    margin-left: 0;
+    margin-right: 0.25rem;
 }
 .note-tip svg {
     width: 0.95rem;
