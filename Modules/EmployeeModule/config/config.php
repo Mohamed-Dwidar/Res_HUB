@@ -33,7 +33,6 @@ return [
             'reservations.status' => 'Change the status / restore a cancelled reservation',
             'reservations.renew' => 'Renew subscriptions',
             'reservations.mark_left' => 'Mark left / undo left',
-            'renewals.view' => 'See the Upcoming renewals page',
         ],
         'Packages' => [
             'packages.view' => 'See packages (list, view)',
@@ -122,7 +121,6 @@ return [
         'reservations.status' => ['reservations.view'],
         'reservations.renew' => ['reservations.view'],
         'reservations.mark_left' => ['reservations.view'],
-        'renewals.view' => ['reservations.view'],
         'packages.create' => ['packages.view'],
         'packages.edit' => ['packages.view'],
         'packages.delete' => ['packages.view'],
@@ -159,7 +157,7 @@ return [
     ],
 
     // Settings › Roles "Start from" (R2 adds the Accountant presets); front_desk = the default role's list (also the fallback
-    // when an account has no default role yet) — keep it = the list in the 2026_11_03_100030 migration + the ADDED keys of later ones (2026_12_02_100076, 2026_12_14_100081)
+    // when an account has no default role yet) — keep it = the list in the 2026_11_03_100030 migration + the ADDED keys of later ones (2026_12_02_100076)
     'role_presets' => [
         'front_desk' => [
             'name' => 'Front desk',
@@ -177,8 +175,6 @@ return [
                 'contracts.pdf',
                 // 2026-12-02: Move balance (EmployeeModule 2026_12_02_100076 adds it to the existing default roles)
                 'extras.move',
-                // 2026-12-14: Upcoming renewals (EmployeeModule 2026_12_14_100081 adds it to the existing default roles)
-                'renewals.view',
             ],
         ],
         'empty' => [

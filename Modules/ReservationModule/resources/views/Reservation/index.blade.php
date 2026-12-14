@@ -7,7 +7,7 @@
 
 @section('actions')
     {{-- the Upcoming renewals page (2026-12-14: not in the sidebar, reached from here + the Schedule's "View all") --}}
-    @can('renewals.view')
+    @can('reservations.view')
         <a href="{{ route($area . '.renewals.index') }}" class="btn btn-secondary"><i data-lucide="calendar-clock"></i> Upcoming Renewals</a>
     @endcan
     @can('reservations.create')

@@ -62,8 +62,9 @@ Route::prefix('employee/schedule')->name('employee.schedule.')->middleware(['aut
  *  Upcoming renewals (2026-12-14, UpcomingRenewalActions): the Schedule's Next N days over any range, the account + its employees
  */
 $renewalRoutes = function ($controller) {
-    Route::get('/', [$controller, 'index'])->name('index')->can('renewals.view');
-    Route::get('data', [$controller, 'data'])->name('data')->can('renewals.view');
+    // no permission of its own (2026-12-14, user): whoever opens the Reservations list
+    Route::get('/', [$controller, 'index'])->name('index')->can('reservations.view');
+    Route::get('data', [$controller, 'data'])->name('data')->can('reservations.view');
 };
 
 Route::prefix('account/renewals')->name('account.renewals.')->middleware(['auth', 'user.active:' . Account::class])

@@ -50,7 +50,7 @@
                     <tbody @isset($group['id']) id="{{ $group['id'] }}" @endisset>
                         <tr class="today-renewals__group"><td colspan="6">{{ $group['title'] }} ({{ $group['rows']->count() }})
                             {{-- "View all" (2026-12-14, user): the Upcoming renewals page with this type chosen --}}
-                            @if ($group['kind'] === 'next' && Gate::allows('renewals.view'))
+                            @if ($group['kind'] === 'next' && Gate::allows('reservations.view'))
                                 <a href="{{ route($area . '.renewals.index', ['subscription_type_id' => $type->id]) }}" class="today-renewals__all">View all <i data-lucide="arrow-right"></i></a>
                             @endif
                         </td></tr>
