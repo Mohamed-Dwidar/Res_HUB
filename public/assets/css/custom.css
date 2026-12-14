@@ -2124,6 +2124,31 @@ a.today-summary__item:hover {
     background-color: rgb(248 250 252);
 }
 
+/* Upcoming renewals page (2026-12-14): Prev / Next under the tables */
+.renewals-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+/* Schedule "Next N days" group: "View all" link at the right (2026-12-14) */
+.today-renewals__all {
+    float: right;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-weight: 500;
+    font-size: 0.8125rem;
+    color: rgb(var(--color-primary));
+}
+
+.today-renewals__all svg {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
 .today-renewals__amount {
     font-weight: 500;
     white-space: nowrap;

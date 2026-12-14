@@ -202,7 +202,9 @@ class EmployeeRoutesTest extends TestCase
         $migration = require base_path('Modules/EmployeeModule/database/Migrations/2026_11_03_100030_add_role_id_to_employees_table.php');
         // + the keys later data migrations add to the existing default roles (2026-12-02: extras.move)
         $added = require base_path('Modules/EmployeeModule/database/Migrations/2026_12_02_100076_add_extras_move_to_front_desk_roles.php');
-        $list = array_merge($migration::FRONT_DESK, $added::ADDED);
+        // (2026-12-14: renewals.view)
+        $renewals = require base_path('Modules/EmployeeModule/database/Migrations/2026_12_14_100081_add_renewals_view_to_front_desk_roles.php');
+        $list = array_merge($migration::FRONT_DESK, $added::ADDED, $renewals::ADDED);
         $this->assertSame($list, config('employeemodule.role_presets.front_desk.permissions'));
         // every key is in the catalog
         $catalog = array_merge(...array_values(array_map('array_keys', config('employeemodule.permissions'))));

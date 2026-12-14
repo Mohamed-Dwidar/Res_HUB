@@ -2,6 +2,7 @@
     One row of a period group ($reservation, $kind new | today | next | owing; ScheduleService::periodGroups()), user 2026-10-29:
     Member | Unit | Renewal date | Price | Payment | Action — the texts / badges / buttons from RenewalView::make() (shared with the
     reservations list Renewal column). data-space: the "Not paid by space" chips filter the section's table.
+    $chatLink (optional, the Upcoming renewals page): a plain wa.me link next to the phone.
 --}}
 @php($view = \Modules\ReservationModule\app\Services\RenewalView::make($reservation, $kind, $date, $isToday))
 @php($open = $view['open'])
@@ -9,7 +10,7 @@
     <td data-label="Member">
         <a href="{{ route($area . '.reservations.show', $open->id) }}" data-modal class="font-medium">{{ $open->member?->name ?? '-' }}</a><x-note-tip :text="$open->notes" />
         @if ($open->member?->phone)
-            <div class="text-xs text-slate-500">{{ $open->member->phone }}</div>
+            <div class="text-xs text-slate-500">{{ $open->member->phone }}@if (!empty($chatLink))@include('messagingmodule::Message.partials.chat-link', ['member' => $open->member])@endif</div>
         @endif
     </td>
     <td data-label="Unit">

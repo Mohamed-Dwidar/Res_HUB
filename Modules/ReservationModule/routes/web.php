@@ -6,8 +6,10 @@ use Modules\EmployeeModule\app\Models\Employee;
 use Modules\ReservationModule\app\Http\Controllers\Account\ReservationAccountModuleController;
 use Modules\ReservationModule\app\Http\Controllers\Account\ReservationStatusAccountModuleController;
 use Modules\ReservationModule\app\Http\Controllers\Account\ScheduleAccountModuleController;
+use Modules\ReservationModule\app\Http\Controllers\Account\UpcomingRenewalAccountModuleController;
 use Modules\ReservationModule\app\Http\Controllers\Employee\ReservationEmployeeModuleController;
 use Modules\ReservationModule\app\Http\Controllers\Employee\ScheduleEmployeeModuleController;
+use Modules\ReservationModule\app\Http\Controllers\Employee\UpcomingRenewalEmployeeModuleController;
 
 /**
  *  Reservations: managed by the account and by its employees (same actions, see Concerns\ReservationActions)
@@ -55,6 +57,20 @@ Route::prefix('account/schedule')->name('account.schedule.')->middleware(['auth'
 
 Route::prefix('employee/schedule')->name('employee.schedule.')->middleware(['auth', 'user.active:' . Employee::class])
     ->group(fn () => $scheduleRoutes(ScheduleEmployeeModuleController::class));
+
+/**
+ *  Upcoming renewals (2026-12-14, UpcomingRenewalActions): the Schedule's Next N days over any range, the account + its employees
+ */
+$renewalRoutes = function ($controller) {
+    Route::get('/', [$controller, 'index'])->name('index')->can('renewals.view');
+    Route::get('data', [$controller, 'data'])->name('data')->can('renewals.view');
+};
+
+Route::prefix('account/renewals')->name('account.renewals.')->middleware(['auth', 'user.active:' . Account::class])
+    ->group(fn () => $renewalRoutes(UpcomingRenewalAccountModuleController::class));
+
+Route::prefix('employee/renewals')->name('employee.renewals.')->middleware(['auth', 'user.active:' . Employee::class])
+    ->group(fn () => $renewalRoutes(UpcomingRenewalEmployeeModuleController::class));
 
 Route::redirect('account/today', '/account/schedule');
 Route::redirect('employee/today', '/employee/schedule');

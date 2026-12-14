@@ -27,7 +27,8 @@
             'title' => 'Reservations',
             'icon' => 'calendar-check',
             'url' => route('account.reservations.index'),
-            'active' => request()->routeIs('account.reservations.*'),
+            // + the Upcoming renewals page (no item of its own, 2026-12-14)
+            'active' => request()->routeIs('account.reservations.*', 'account.renewals.*'),
         ],
         // Payments before Packages (user 2026-10-22)
         [

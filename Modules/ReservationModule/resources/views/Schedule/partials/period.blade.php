@@ -48,7 +48,12 @@
                 @foreach ($groups as $group)
                     @continue($group['rows']->isEmpty())
                     <tbody @isset($group['id']) id="{{ $group['id'] }}" @endisset>
-                        <tr class="today-renewals__group"><td colspan="6">{{ $group['title'] }} ({{ $group['rows']->count() }})</td></tr>
+                        <tr class="today-renewals__group"><td colspan="6">{{ $group['title'] }} ({{ $group['rows']->count() }})
+                            {{-- "View all" (2026-12-14, user): the Upcoming renewals page with this type chosen --}}
+                            @if ($group['kind'] === 'next' && Gate::allows('renewals.view'))
+                                <a href="{{ route($area . '.renewals.index', ['subscription_type_id' => $type->id]) }}" class="today-renewals__all">View all <i data-lucide="arrow-right"></i></a>
+                            @endif
+                        </td></tr>
                         {{-- each group has its own header (2026-10-29): Not renewed & Not paid shows the period in "Date" --}}
                         @php($statusCol = in_array($group['kind'], ['not_renewed', 'not_paid'], true))
                         <tr class="today-renewals__head"><th>Member</th><th>Unit</th><th>{{ $group['kind'] === 'not_paid' ? 'Date' : 'Renewal date' }}</th><th class="text-center">{{ in_array($group['kind'], ['today', 'next', 'not_renewed'], true) ? 'Renewal price' : 'Price' }}</th>@if ($statusCol)<th class="text-center">Status</th>@else<th>Payment</th>@endif<th class="text-right">Action</th></tr>

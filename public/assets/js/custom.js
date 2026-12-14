@@ -2206,6 +2206,12 @@ window.todayPage = (function () {
         refresh: function () {
             var box = root();
             if (!box) return;
+            // a page built on a "Live report" form ([data-today-form], the Upcoming renewals page, 2026-12-14): reload it with its filters
+            if (box.dataset.todayForm) {
+                var form = document.querySelector(box.dataset.todayForm);
+                if (form) form.dispatchEvent(new Event("submit", { cancelable: true }));
+                return;
+            }
             fetch(box.dataset.url, { headers: { "X-Requested-With": "XMLHttpRequest", Accept: "text/html" } })
                 .then(function (response) {
                     if (!response.ok) throw response;
@@ -3389,12 +3395,32 @@ document.addEventListener("DOMContentLoaded", function () {
                     if (mine === token) body.classList.remove("is-loading");
                 });
         }
-        form.addEventListener("change", load);
+        // the list page (input[data-live-page-input], the Upcoming renewals page, 2026-12-14): a filter change goes back to page 1,
+        // the Prev / Next buttons in the content ([data-live-page]) load that page
+        var pageInput = form.querySelector("[data-live-page-input]");
+        form.addEventListener("change", function () {
+            if (pageInput) pageInput.value = "";
+            load();
+        });
+        if (pageInput) {
+            body.addEventListener("click", function (e) {
+                var button = e.target.closest && e.target.closest("[data-live-page]");
+                if (!button || button.disabled) return;
+                pageInput.value = button.dataset.livePage;
+                load();
+                body.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+        }
         form.addEventListener("submit", function (e) { e.preventDefault(); load(); });
         form.addEventListener("reset", function () {
+            if (pageInput) pageInput.value = "";
             // after custom.js puts the starting dates back (date field reset handler, also a timeout)
             setTimeout(function () { setTimeout(load); });
         });
+        // a value from the URL (data-initial, e.g. ?subscription_type_id= from the Schedule's "View all"): set before the first
+        // load; Clear empties it (2026-12-14)
+        form.querySelectorAll("[data-initial]").forEach(function (el) { el.value = el.dataset.initial; });
+        if (form.querySelector("select[data-filter-parents]")) filterChain(form);
         load();
     });
 });

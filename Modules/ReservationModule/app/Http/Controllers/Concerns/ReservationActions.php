@@ -81,6 +81,8 @@ trait ReservationActions
             ? \Modules\MemberModule\app\Models\Member::where('account_id', $accountId)->find((int) request('member_id')) : null;
         return view('reservationmodule::Reservation.index', [
             'member' => $member,
+            // ?renewal= (the Schedule "Next N days" View all): that Renewal filter chosen when the list opens
+            'renewal' => isset(Reservation::RENEWAL_FILTERS[(string) request('renewal')]) ? (string) request('renewal') : null,
             'statuses' => $this->statusService->filterOptions($accountId, $activeOnly),
             'spaces' => $this->spaceService->filterOptions($accountId, $activeOnly),
             // the Unit filter: the chosen space's units (and type's), custom.js select[data-filter-parents]

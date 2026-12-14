@@ -6,6 +6,10 @@
 @endsection
 
 @section('actions')
+    {{-- the Upcoming renewals page (2026-12-14: not in the sidebar, reached from here + the Schedule's "View all") --}}
+    @can('renewals.view')
+        <a href="{{ route($area . '.renewals.index') }}" class="btn btn-secondary"><i data-lucide="calendar-clock"></i> Upcoming Renewals</a>
+    @endcan
     @can('reservations.create')
         <a href="{{ route($area . '.reservations.create') }}" data-modal class="btn btn-primary"><i data-lucide="plus"></i> Add Reservation</a>
     @endcan
@@ -21,7 +25,7 @@
     --}}
     <form id="reservations-filters" class="filter-bar">
         {{-- opened from the Members list (?member_id=): the All tab --}}
-        @include('layoutmodule::partials.filter-tabs', ['tabs' => \Modules\ReservationModule\app\Models\Reservation::TABS, 'default' => 'today', 'initial' => $member ? 'all' : null, 'dates' => \Modules\ReservationModule\app\Models\Reservation::tabDates(), 'counts' => $counts, 'counter' => 'reservations-'])
+        @include('layoutmodule::partials.filter-tabs', ['tabs' => \Modules\ReservationModule\app\Models\Reservation::TABS, 'default' => 'today', 'initial' => ($member || $renewal) ? 'all' : null, 'dates' => \Modules\ReservationModule\app\Models\Reservation::tabDates(), 'counts' => $counts, 'counter' => 'reservations-'])
         <input type="search" name="search" class="{{ config('layoutmodule.form.input') }}" placeholder="Member, phone or reservation no." autocomplete="off">
         @include('layoutmodule::partials.date-range-filter')
         {{-- ?member_id= (the Members list count): this member only, chosen when the list opens; Clear / "All Members" = everyone --}}
@@ -59,7 +63,8 @@
         </select>
         {{-- Renewal (2026-10-23): period rows by RENEWAL date (the date field = renewal dates, else this month; the tabs are
              not used, custom.js moves to All), + the Renewal column and the line below (ReservationActions::renewalFilter()) --}}
-        <select name="renewal" class="{{ config('layoutmodule.form.select') }}" aria-label="Renewal">
+        {{-- ?renewal= (the Schedule "Next N days" View all, 2026-12-14): chosen when the list opens, the All tab --}}
+        <select name="renewal" class="{{ config('layoutmodule.form.select') }}" aria-label="Renewal" @if ($renewal) data-initial="{{ $renewal }}" @endif>
             <option value="">All Renewals</option>
             @foreach (\Modules\ReservationModule\app\Models\Reservation::RENEWAL_FILTERS as $value => $label)
                 <option value="{{ $value }}">{{ $label }}</option>

@@ -20,7 +20,8 @@
             'can' => 'reservations.view',
             'icon' => 'calendar-check',
             'url' => route('employee.reservations.index'),
-            'active' => request()->routeIs('employee.reservations.*'),
+            // + the Upcoming renewals page (no item of its own, 2026-12-14)
+            'active' => request()->routeIs('employee.reservations.*', 'employee.renewals.*'),
         ],
         // Payments before Packages (user 2026-10-22)
         [
