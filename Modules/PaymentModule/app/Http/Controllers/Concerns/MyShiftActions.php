@@ -88,6 +88,8 @@ trait MyShiftActions
             'message' => 'Your shift has been closed: ' . number_format($closing->net_total, 2) . ' to hand over.',
             // the logout popup: logged out after closing (custom.js submits the logout form)
             'logout' => $logout,
+            // custom.js: the page's logout no longer asks to close the shift (no reload needed)
+            'shift_closed' => true,
             'redirect' => route($this->area() . '.shift.index'),
         ]);
     }

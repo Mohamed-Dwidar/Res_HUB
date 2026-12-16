@@ -370,6 +370,11 @@ function ajaxSubmit(form) {
                 });
             });
 
+            // the shift was closed (My Shift / the Schedule strip): logging out from this page no longer asks to close it
+            if (json.shift_closed) {
+                document.querySelectorAll("form[data-logout-prompt]").forEach(function (el) { el.removeAttribute("data-logout-prompt"); });
+            }
+
             if (json.logout) {
                 toastAfterRedirect(json.message);
                 logoutNow();
